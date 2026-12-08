@@ -2,7 +2,7 @@
 
 A clean-room Android 10+ LSPosed module with a low-glare charcoal and sage native Android UI. The reference is the [Device Emulator feature list](https://github.com/Xposed-Modules-Repo/dev.device.emulator); no original implementation is copied.
 
-**Experimental 0.3.2** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
+**Experimental 0.3.3** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
 
 ## Compatibility
 - Android 10+ (minSdk 29), compile SDK 36, target SDK 36.
@@ -11,7 +11,7 @@ A clean-room Android 10+ LSPosed module with a low-glare charcoal and sage nativ
 - No root shell, network permission, or system-server hooks.
 
 ## Fluid dashboard
-The main dashboard has no ROM & Framework section. Framework status stays visible, while ROM details, scope and copyable diagnostics are accessible from Info. Rounded surfaces, a restrained gradient and short system-animation-aware transitions provide a low-glare interface. The Info dialog includes a locally generated random installation test reference stored in Spoofer's private preferences; it is not a device UDID and is never exposed to hooked applications or used for authentication.
+The main dashboard has no ROM & Framework section. Framework status stays visible, while ROM details, scope and copyable diagnostics are accessible from Info. Rounded surfaces, a restrained gradient and short system-animation-aware transitions provide a low-glare interface. The profile card and Info dialog display a locally generated 16-character lowercase hexadecimal test reference. Randomize test reference changes it independently; Randomize All also regenerates it. The value is stored in Spoofer's private preferences and is never exposed to hooked applications or used for authentication. This is not a device UDID or a fix for the game's null-array exception.
 
 ## Crash compatibility exclusion
 `net.roslegacy.prod` is excluded from both early model replacement and all privacy hooks. The original API behavior and app security checks remain untouched. The scope dialog marks the exclusion. For a clean baseline, remove the game from LSPosed scope, force-stop, and relaunch. The exclusion prevents this module's value modifications in the game but does not guarantee that unrelated game, ROM or other module failures are resolved. No game shutdown, authentication or integrity checks are intercepted.
