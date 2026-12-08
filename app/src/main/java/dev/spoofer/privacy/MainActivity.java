@@ -1,6 +1,8 @@
 package dev.spoofer.privacy;
 
 import android.app.Activity;
+import android.animation.ValueAnimator;
+import java.util.UUID;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -26,14 +28,15 @@ import java.util.List;
 import java.util.Random;
 
 public final class MainActivity extends Activity {
-    private static final int BG=0xff101413, PANEL=0xff191f1d, INSET=0xff121815;
-    private static final int ACCENT=0xffa2d9b8, TEXT=0xffe7eeea, MUTED=0xff9baaa2, EDGE=0xff303d36;
+    private static final int BG=0xff101413, PANEL=0xff1b211e, INSET=0xff151b18;
+    private static final int ACCENT=0xffb1ddc3, TEXT=0xffedf3ef, MUTED=0xffa6b3ac, EDGE=0xff34433b;
     private final Switch[] controls=new Switch[Policy.KEYS.length];
     private final Random random=new Random();
     private String selectedProfile=DeviceProfile.ORIGINAL;
     private Switch master;
     private TextView status, summary, profileName, profileFields, pending, controlCount, diagnostic;
     private Button choose, randomize, save, reset, inspect, copy;
+    private String testReference;
     private SharedPreferences prefs;
     private XposedService bound;
     private boolean loading, dirty;
@@ -41,6 +44,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        SharedPreferences local=getSharedPreferences("local_diagnostics",MODE_PRIVATE);
+        testReference=local.getString("test_reference",null);
+        if(testReference==null){testReference=UUID.randomUUID().toString();local.edit().putString("test_reference",testReference).apply();}
         ScrollView scroll=new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
@@ -66,8 +72,12 @@ public final class MainActivity extends Activity {
         LinearLayout heading=column();
         heading.setPadding(dp(13),0,0,0);
         add(heading,text("Spoofer",29,TEXT,true),0);
-        add(heading,kicker("PRIVACY LAB  /  04"),2);
+        add(heading,kicker("PRIVACY LAB  /  FLUID"),2);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        Button details=button("Info",false);
+        details.setContentDescription("Open module information and diagnostics");
+        details.setOnClickListener(v->showDetails());
+        header.addView(details,new LinearLayout.LayoutParams(dp(68),dp(48)));
         add(root,header,0);
 
         LinearLayout framework=panel();
@@ -77,15 +87,19 @@ public final class MainActivity extends Activity {
         add(framework,summary,8);
         master=toggle("Privacy controls");
         add(framework,master,10);
-        add(root,framework,24);
+        add(root,framework,20);
 
-        add(root,kicker("01  /  DEVICE PROFILE"),25);
+        add(root,kicker("DEVICE PROFILE"),23);
         LinearLayout hero=panel();
+        GradientDrawable heroSurface=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff283b31,0xff1b211e,0xff1a201d});
+        heroSurface.setCornerRadius(dp(28));heroSurface.setStroke(dp(1),EDGE);hero.setBackground(heroSurface);
         add(hero,kicker("REQUESTED MODEL"),0);
-        profileName=text("",26,TEXT,true);
+        profileName=text("",30,TEXT,true);
         add(hero,profileName,10);
         profileFields=text("",14,MUTED,false);
         profileFields.setTypeface(Typeface.MONOSPACE);
+        profileFields.setPadding(dp(14),dp(12),dp(14),dp(12));
+        profileFields.setBackground(surface(INSET,EDGE,18));
         add(hero,profileFields,12);
         add(hero,text("Model labels only • restart scoped apps to apply",12,MUTED,false),12);
         choose=button("Choose device",false);
@@ -103,8 +117,8 @@ public final class MainActivity extends Activity {
                 markDirty();
                 persist(false);
             }).show());
-        add(hero,choose,16);
-        add(hero,randomize,8);
+        add(hero,randomize,18);
+        add(hero,choose,8);
         add(root,hero,10);
         pending=text("No configuration loaded",12,MUTED,false);
         add(root,pending,10);
@@ -123,23 +137,12 @@ public final class MainActivity extends Activity {
         actions.addView(reset,second);
         add(root,actions,12);
 
-        add(root,kicker("02  /  ROM & FRAMEWORK"),27);
-        LinearLayout checks=panel();
-        add(checks,text(RomInfo.family(Build.DISPLAY,Build.HOST),21,TEXT,true),0);
-        add(checks,text("Android "+Build.VERSION.RELEASE+"  •  API "+Build.VERSION.SDK_INT,14,MUTED,false),6);
-        add(checks,text("Host: "+Build.MANUFACTURER+" "+Build.MODEL,13,MUTED,false),6);
+        // Diagnostics are available from the Info action, not a dashboard section.
         diagnostic=text("Framework: disconnected",13,MUTED,false);
-        add(checks,diagnostic,14);
-        add(checks,text("Compatibility exclusion: net.roslegacy.prod • original device and API values retained. Remove the game from LSPosed scope for a clean test.",12,MUTED,false),10);
         inspect=button("View scoped packages",false);
-        inspect.setOnClickListener(v->showScope());
         copy=button("Copy diagnostic report",false);
-        copy.setOnClickListener(v->copyReport());
-        add(checks,inspect,14);
-        add(checks,copy,8);
-        add(root,checks,10);
 
-        add(root,kicker("03  /  PRIVACY CONTROLS"),27);
+        add(root,kicker("PRIVACY CONTROLS"),25);
         controlCount=text("0 / "+controls.length+" selected",13,MUTED,false);
         add(root,controlCount,7);
         LinearLayout settings=panel();
@@ -154,7 +157,11 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((v,checked)->markDirty());
         add(root,settings,10);
         add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
-        add(root,kicker("V0.3.1   /   API 101   /   ANDROID 10+"),18);
+        add(root,kicker("V0.3.2   /   ANDROID 10+"),18);
+        if(state==null && ValueAnimator.areAnimatorsEnabled()){
+            root.setAlpha(0f);root.setTranslationY(dp(8));
+            root.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        }
         setInteractive(false);
     }
     @Override protected void onStart(){super.onStart();SpooferApp.subscribe(listener);}
@@ -207,6 +214,17 @@ public final class MainActivity extends Activity {
             inspect.setEnabled(true);
         }catch(RuntimeException e){diagnostic.setText("Framework diagnostics unavailable");inspect.setEnabled(false);}
     }
+    private void showDetails(){
+        refreshDiagnostics();
+        String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
+            +"\n\n"+diagnostic.getText()
+            +"\n\nLocal test reference (Spoofer only):\n"+testReference
+            +"\n\nRoS Legacy: compatibility exclusion remains active.";
+        new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
+            .setNeutralButton("Copy report",(d,w)->copyReport())
+            .setNegativeButton("Scope",(d,w)->showScope())
+            .setPositiveButton("Close",null).show();
+    }
     private void showScope(){
         if(bound==null)return;
         try{
@@ -219,9 +237,9 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void copyReport(){
-        String report="Spoofer 0.3.1\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+        String report="Spoofer 0.3.2\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
             +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
-            +diagnostic.getText()+"\n"+pending.getText();
+            +diagnostic.getText()+"\n"+pending.getText()+"\nLocal test reference (not a device UDID): "+testReference;
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
         if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Spoofer diagnostics",report));
             Toast.makeText(this,"Diagnostic report copied",Toast.LENGTH_SHORT).show();}
@@ -292,7 +310,12 @@ public final class MainActivity extends Activity {
     }
     private void updatePreview(){
         DeviceProfile p=DeviceProfile.find(selectedProfile);
-        profileName.setText(p==null?"Original device":p.label);
+        String title=p==null?"Original device":p.label;
+        boolean changed=!title.contentEquals(profileName.getText());
+        profileName.setText(title);
+        if(changed && profileName.isLaidOut() && ValueAnimator.areAnimatorsEnabled()){
+            profileName.animate().cancel();profileName.setAlpha(.55f);profileName.animate().alpha(1f).setDuration(160).start();
+        }
         profileFields.setText("MODEL   "+(p==null?Build.MODEL:p.model)
             +"\nBRAND   "+(p==null?Build.BRAND:p.brand)
             +"\nMAKER   "+(p==null?Build.MANUFACTURER:p.manufacturer));
@@ -309,7 +332,7 @@ public final class MainActivity extends Activity {
     }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
-    private LinearLayout panel(){LinearLayout l=column();l.setPadding(dp(17),dp(17),dp(17),dp(17));l.setBackground(surface(PANEL,EDGE,20));return l;}
+    private LinearLayout panel(){LinearLayout l=column();l.setPadding(dp(17),dp(17),dp(17),dp(17));l.setBackground(surface(PANEL,EDGE,24));return l;}
     private void add(LinearLayout p,View child,int margin){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(margin);p.addView(child,lp);
     }
@@ -325,7 +348,7 @@ public final class MainActivity extends Activity {
         b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setMinHeight(dp(52));
         b.setTextColor(primary?BG:TEXT);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x22000000:0x22ffffff),
-            surface(primary?ACCENT:INSET,primary?ACCENT:EDGE,15),null));
+            surface(primary?ACCENT:INSET,primary?ACCENT:EDGE,24),null));
         b.setStateListAnimator(null);return b;
     }
 }

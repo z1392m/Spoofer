@@ -2,7 +2,7 @@
     <string name="module_description">App-scoped Android identifier privacy controls</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#A2D9B8</item>
+        <item name="android:colorAccent">#B1DDC3</item>
         <item name="android:windowBackground">#101413</item>
         <item name="android:statusBarColor">#101413</item>
         <item name="android:navigationBarColor">#101413</item>
