@@ -40,8 +40,13 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(20), dp(18), dp(20), dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(-1,-2));
         scroll.setOnApplyWindowInsetsListener((v,insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
         setContentView(scroll);
