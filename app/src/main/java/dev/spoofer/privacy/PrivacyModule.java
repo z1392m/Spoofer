@@ -46,6 +46,11 @@ public final class PrivacyModule extends XposedModule {
 
     @Override public void onPackageLoaded(PackageLoadedParam param) {
         if (!eligible(param)) return;
+        if (Policy.isDiagnosticOnly(param.getPackageName())) {
+            log(Log.INFO, TAG,
+                "Game package load reached; scoped diagnostics enabled; model labels unchanged");
+            return;
+        }
         SharedPreferences prefs = readPreferences();
         if (prefs == null) return;
         try {
@@ -120,6 +125,26 @@ public final class PrivacyModule extends XposedModule {
 
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!eligible(param)) return;
+        if (Policy.isDiagnosticOnly(param.getPackageName())) {
+            // The scope guard is removed. Verify the actual lifecycle stage
+            // and safe remote preference readability without modifying
+            // third-party security/identification APIs.
+            SharedPreferences view = readPreferences();
+            if (view == null) {
+                log(Log.WARN, TAG, "Game ready; remote preferences unavailable; no hooks installed");
+            } else {
+                try {
+                    boolean enabled = view.getBoolean(Policy.ENABLED, false);
+                    log(Log.INFO, TAG,
+                        "Game ready; remote preferences readable; master enabled=" + enabled
+                        + "; diagnostics only; no value hooks installed");
+                } catch (RuntimeException e) {
+                    log(Log.WARN, TAG,
+                        "Game ready; remote configuration unreadable; no hooks installed", e);
+                }
+            }
+            return;
+        }
         SharedPreferences prefs = readPreferences();
         if (prefs == null) return;
 

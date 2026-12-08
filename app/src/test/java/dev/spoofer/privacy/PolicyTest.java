@@ -12,11 +12,15 @@ public class PolicyTest {
         assertTrue(Policy.isControlledTestPackage(Policy.LOCAL_FIXTURE_PACKAGE));
         assertFalse(Policy.isControlledTestPackage("com.example.test"));
     }
-    @Test public void compatibilityExcludedGame() {
-        assertTrue(Policy.compatibilityExcluded("net.roslegacy.prod"));
-        assertFalse(Policy.eligible("net.roslegacy.prod",10536,false));
-        assertFalse(Policy.compatibilityExcluded(null));
+    @Test public void gameIsEligibleForDiagnosticsButNotIdentifierOverrides() {
+        assertTrue(Policy.eligible("net.roslegacy.prod",10536,false));
+        assertTrue(Policy.isDiagnosticOnly("net.roslegacy.prod"));
+        assertFalse(Policy.isControlledTestPackage("net.roslegacy.prod"));
+        assertFalse(Policy.isDiagnosticOnly(null));
+        assertFalse(Policy.isDiagnosticOnly("com.example.test"));
         assertTrue(Policy.eligible("com.example.test",10536,false));
+        assertFalse(Policy.eligible("net.roslegacy.prod",9999,false));
+        assertFalse(Policy.eligible("net.roslegacy.prod",10536,true));
     }
     @Test public void androidIdRedactionRetired() {
         assertFalse(java.util.Arrays.asList(Policy.KEYS).contains("android_id"));

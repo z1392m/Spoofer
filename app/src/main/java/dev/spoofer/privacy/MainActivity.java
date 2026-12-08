@@ -220,7 +220,7 @@ public final class MainActivity extends Activity {
         refreshDiagnostics();
         String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
             +"\n\n"+diagnostic.getText()
-            +"\n\nUDID overrides: controlled Spoofer fixture only.\nRoS Legacy: compatibility exclusion active.";
+            +"\n\nUDID overrides: controlled Spoofer fixture only.\nRoS Legacy: scoped diagnostics only; game identifiers unchanged.";
         new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
             .setNeutralButton("Copy report",(d,w)->copyReport())
             .setNegativeButton("Scope",(d,w)->showScope())
@@ -231,7 +231,7 @@ public final class MainActivity extends Activity {
         try{
             List<String> packages=bound.getScope();
             java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-            for(String name:packages) labels.add(name+(Policy.compatibilityExcluded(name)?" (compatibility excluded)":""));
+            for(String name:packages) labels.add(name+(Policy.isDiagnosticOnly(name)?" (diagnostics only)":""));
             new AlertDialog.Builder(this).setTitle("LSPosed scope")
                 .setMessage(labels.isEmpty()?"No apps selected. Manage scope in LSPosed.":android.text.TextUtils.join("\n",labels))
                 .setPositiveButton("Close",null).show();

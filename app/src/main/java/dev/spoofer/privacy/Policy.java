@@ -5,7 +5,7 @@ final class Policy {
     static final String ENABLED = "enabled";
     static final String OWN_PACKAGE = "dev.spoofer.privacy";
 
-    // Keep game security/identification mechanisms outside this test module.
+    // Third-party game: permit scope/lifecycle diagnostics only; no value hooks.
     static final String TARGET_PACKAGE = "net.roslegacy.prod";
     static final String LOCAL_FIXTURE_PACKAGE = "dev.spoofer.privacy.fixture";
 
@@ -36,7 +36,7 @@ final class Policy {
 
     private Policy() {}
 
-    static boolean compatibilityExcluded(String name) {
+    static boolean isDiagnosticOnly(String name) {
         return TARGET_PACKAGE.equals(name);
     }
 
@@ -47,6 +47,6 @@ final class Policy {
     static boolean eligible(String name, int uid, boolean system) {
         return name != null && !name.isEmpty() && !OWN_PACKAGE.equals(name)
             && !"android".equals(name) && !"system".equals(name)
-            && uid >= 10000 && !system && !compatibilityExcluded(name);
+            && uid >= 10000 && !system;
     }
 }
