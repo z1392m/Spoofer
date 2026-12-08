@@ -1,5 +1,6 @@
 package dev.spoofer.privacy;
 
+import android.bluetooth.BluetoothAdapter;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -9,7 +10,6 @@ import android.media.MediaDrm;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
-import android.bluetooth.BluetoothAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
@@ -19,8 +19,8 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import io.github.libxposed.api.XposedModule;
-import java.lang.reflect.Method;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.NetworkInterface;
 import java.util.Collections;
@@ -28,249 +28,324 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Read-only consumer of LSPosed configuration. No remote preference writes occur
+ * in a hooked process. Identifier overrides are limited to our controlled fixture.
+ */
 public final class PrivacyModule extends XposedModule {
     private static final String TAG = "Spoofer";
     private static final String MASK_MAC = "02:00:00:00:00:00";
-    // Fake MAC bytes for NetworkInterface.getHardwareAddress() — used by NeoX
-    // getUDID() MAC-address fallback path (smali lines 3684-3755).
-    private static final byte[] FAKE_HW_ADDR = {0x02, 0x00, 0x00, 0x00, 0x00, 0x00};
+    private static final byte[] FIXTURE_MAC = {0x02, 0, 0, 0, 0, 0};
     private final Set<Method> installed = new HashSet<>();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded; API "+getApiVersion());
+        if (!param.isSystemServer()) {
+            log(Log.INFO, TAG, "Module loaded; runtime API " + getApiVersion());
+        }
     }
 
     @Override public void onPackageLoaded(PackageLoadedParam param) {
         if (!eligible(param)) return;
+        if (Policy.isDiagnosticOnly(param.getPackageName())) {
+            log(Log.INFO, TAG,
+                "Game package load reached; scoped diagnostics enabled; model labels unchanged");
+            return;
+        }
+        SharedPreferences prefs = readPreferences();
+        if (prefs == null) return;
         try {
-            if ((getFrameworkProperties() & PROP_CAP_REMOTE)==0) {
-                log(Log.WARN,TAG,"Remote preferences capability unavailable");
+            if (!prefs.getBoolean(Policy.ENABLED, false)) {
+                log(Log.INFO, TAG, "Model profile: disabled");
                 return;
             }
-            SharedPreferences p=getRemotePreferences(Policy.GROUP);
-            if(!p.getBoolean(Policy.ENABLED,false)) {
-                log(Log.INFO,TAG,"Profile skipped: master switch disabled");
+            String selection = prefs.getString(DeviceProfile.KEY, DeviceProfile.ORIGINAL);
+            DeviceProfile profile = DeviceProfile.find(selection);
+            if (profile == null) {
+                log(Log.INFO, TAG, "Model profile: original or invalid configuration; unchanged");
                 return;
             }
-            DeviceProfile selected=DeviceProfile.find(p.getString(DeviceProfile.KEY,DeviceProfile.ORIGINAL));
-            if(selected==null) return;
-            applyModelLabels(selected);
-        } catch(Throwable e) {
-            log(Log.WARN,TAG,"Profile configuration unavailable",e);
+            applyModelLabels(profile);
+        } catch (RuntimeException e) {
+            log(Log.WARN, TAG, "Model profile: configuration unavailable", e);
         }
     }
 
     private boolean eligible(PackageLoadedParam param) {
-        // compatibilityExcluded() always returns false now — net.roslegacy.prod
-        // is the target, not an exclusion.
-        ApplicationInfo ai=param.getApplicationInfo();
-        boolean system=(ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
-        return param.isFirstPackage() && Policy.eligible(param.getPackageName(),Process.myUid(),system);
+        ApplicationInfo info = param.getApplicationInfo();
+        if (info == null || !param.isFirstPackage()) return false;
+        boolean system = (info.flags &
+            (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+        return Policy.eligible(param.getPackageName(), Process.myUid(), system);
     }
 
-    private void applyModelLabels(DeviceProfile p) {
-        String[] names={"MODEL","BRAND","MANUFACTURER"};
-        String[] values={p.model,p.brand,p.manufacturer};
-        Field[] fields=new Field[names.length];
-        Object[] originals=new Object[names.length];
-        int written=0;
+    private SharedPreferences readPreferences() {
         try {
-            for(int i=0;i<names.length;i++) {
-                fields[i]=Build.class.getDeclaredField(names[i]);
+            if ((getFrameworkProperties() & PROP_CAP_REMOTE) == 0) {
+                log(Log.WARN, TAG, "Remote preferences capability not advertised");
+                return null;
+            }
+            return getRemotePreferences(Policy.GROUP);
+        } catch (RuntimeException e) {
+            log(Log.WARN, TAG, "Remote preferences unavailable; no modifications applied", e);
+            return null;
+        }
+    }
+
+    private void applyModelLabels(DeviceProfile profile) {
+        String[] names = {"MODEL", "BRAND", "MANUFACTURER"};
+        String[] values = {profile.model, profile.brand, profile.manufacturer};
+        Field[] fields = new Field[names.length];
+        Object[] originals = new Object[names.length];
+        int written = 0;
+        try {
+            for (int i = 0; i < names.length; i++) {
+                fields[i] = Build.class.getDeclaredField(names[i]);
                 fields[i].setAccessible(true);
-                originals[i]=fields[i].get(null);
+                originals[i] = fields[i].get(null);
             }
-            for(int i=0;i<names.length;i++) {
-                fields[i].set(null,values[i]);
-                written=i+1;
-                if(!values[i].equals(fields[i].get(null))) throw new IllegalStateException("Readback mismatch");
+            for (int i = 0; i < names.length; i++) {
+                fields[i].set(null, values[i]);
+                written = i + 1;
+                if (!values[i].equals(fields[i].get(null))) {
+                    throw new IllegalStateException("Model field readback mismatch");
+                }
             }
-            log(Log.INFO,TAG,"Model labels updated: "+p.id);
-        } catch(Throwable e) {
-            for(int i=written-1;i>=0;i--) {
-                try { fields[i].set(null,originals[i]); }
-                catch(Throwable rb) { log(Log.WARN,TAG,"Rollback failed: "+names[i],rb); }
+            log(Log.INFO, TAG, "Model profile: fields updated and read back");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            for (int i = written - 1; i >= 0; i--) {
+                try {
+                    fields[i].set(null, originals[i]);
+                } catch (ReflectiveOperationException | RuntimeException rollback) {
+                    log(Log.WARN, TAG, "Model profile rollback failed: " + names[i], rollback);
+                }
             }
-            log(Log.WARN,TAG,"Model label update unavailable",e);
+            log(Log.WARN, TAG, "Model profile: unavailable; rollback attempted", e);
         }
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!eligible(param)) return;
-        try {
-            if ((getFrameworkProperties() & PROP_CAP_REMOTE)==0) {
-                log(Log.WARN,TAG,"Remote preferences capability unavailable");
-                return;
-            }
-            SharedPreferences p = getRemotePreferences(Policy.GROUP);
-            if (!p.getBoolean(Policy.ENABLED, false)) {
-                log(Log.INFO,TAG,"Privacy hooks skipped: master switch disabled");
-                return;
-            }
-            ClassLoader loader = param.getClassLoader();
-            final String packageName = param.getPackageName();
-            final boolean isRoS = Policy.TARGET_PACKAGE.equals(packageName);
-
-            // ── UDID / Android ID + Device Ban bypass ────────────────────────────────
-            //
-            // NeoX engine (Rules of Survival Legacy) collects device identity through:
-            //
-            //   getUDID() — smali Client.java line 1075
-            //     1. Settings.Secure.getString(resolver, "android_id")   ← primary
-            //     2. NetworkInterface.getHardwareAddress()                ← MAC fallback
-            //
-            //   Dctool SDK — collects additional hardware identifiers sent to Netease
-            //     servers as part of the ban fingerprint.
-            //
-            //   TelephonyManager — IMSI, operator, SIM info.
-            //
-            // The device ban check is server-side: Netease stores a hash of the UDID
-            // (and secondary identifiers) against the banned account.  Replacing every
-            // hardware-linked value before it is read means the game ships a different
-            // fingerprint — one that has never been seen by the ban server.
-            //
-            // When the "udid" toggle is ON:
-            //   • Settings.Secure.getString("android_id") → stable random per-package UUID hex
-            //   • NetworkInterface.getHardwareAddress()   → 02:00:00:00:00:00 (broadcast-safe)
-            //   • Build.getSerial()                        → stable random 10-char serial
-            //   • MediaDrm.getPropertyByteArray("deviceUniqueId") → stable random 16 bytes
-            //
-            // For RoS specifically the NetworkInterface MAC-fallback hook is critical:
-            // if android_id returns null (some ROMs) the game falls through to the MAC
-            // path and would expose the real hardware address.
-            //
-            if (on(p, "udid")) {
-                final UdidStore udid = UdidStore.forPackage(p, packageName);
-                log(Log.INFO, TAG, "UDID/ban bypass armed for " + packageName
-                    + " → androidId=" + udid.androidId + " serial=" + udid.serial
-                    + (isRoS ? " [RoS device-ban bypass active]" : ""));
-
-                // 1. Settings.Secure.getString — primary UDID read.
-                //    NeoX smali: invoke-static {v0, v1}, Settings$Secure;->getString(...)
-                install(Settings.Secure.class, "getString", String.class, chain -> {
-                    List<Object> args = chain.getArgs();
-                    if (args.size() >= 2 && "android_id".equals(args.get(1))) {
-                        return udid.androidId;
-                    }
-                    return chain.proceed();
-                });
-
-                // 2. NetworkInterface.getHardwareAddress() — MAC fallback in getUDID().
-                //    NeoX smali lines 3686-3689: getHardwareAddress()[B
-                //    Returns broadcast-safe 02:00:00:00:00:00 so the MAC-derived UDID
-                //    is always the same fake value regardless of real hardware.
-                install(NetworkInterface.class, "getHardwareAddress", byte[].class,
-                    chain -> FAKE_HW_ADDR.clone());
-
-                // 3. Build.getSerial() — hardware serial fallback.
-                install(Build.class, "getSerial", String.class, chain -> udid.serial);
-
-                // 4. MediaDrm.getPropertyByteArray("deviceUniqueId") — DRM fingerprint.
-                install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
-                    if ("deviceUniqueId".equals(chain.getArg(0))) {
-                        return udid.drmBytes.clone();
-                    }
-                    return chain.proceed();
-                });
+        if (Policy.isDiagnosticOnly(param.getPackageName())) {
+            // The scope guard is removed. Verify the actual lifecycle stage
+            // and safe remote preference readability without modifying
+            // third-party security/identification APIs.
+            SharedPreferences view = readPreferences();
+            if (view == null) {
+                log(Log.WARN, TAG, "Game ready; remote preferences unavailable; no hooks installed");
             } else {
-                log(Log.INFO,TAG,"UDID: original Android ID retained (udid toggle off)");
+                try {
+                    boolean enabled = view.getBoolean(Policy.ENABLED, false);
+                    log(Log.INFO, TAG,
+                        "Game ready; remote preferences readable; master enabled=" + enabled
+                        + "; diagnostics only; no value hooks installed");
+                } catch (RuntimeException e) {
+                    log(Log.WARN, TAG,
+                        "Game ready; remote configuration unreadable; no hooks installed", e);
+                }
             }
+            return;
+        }
+        SharedPreferences prefs = readPreferences();
+        if (prefs == null) return;
 
-            // ── existing privacy hooks ─────────────────────────────────────────────
-            if (on(p, "gsf_id")) install(ContentResolver.class, "query", Cursor.class, chain -> {
+        try {
+            if (!prefs.getBoolean(Policy.ENABLED, false)) {
+                log(Log.INFO, TAG, "Privacy controls: master switch disabled");
+                return;
+            }
+        } catch (RuntimeException e) {
+            log(Log.WARN, TAG, "Privacy controls: master setting unreadable", e);
+            return;
+        }
+
+        ClassLoader loader = param.getClassLoader();
+        String packageName = param.getPackageName();
+
+        feature(prefs, "udid", stats -> {
+            if (!Policy.isControlledTestPackage(packageName)) {
+                stats.unavailable++;
+                log(Log.INFO, TAG, "UDID override restricted to the controlled test fixture");
+                return;
+            }
+            UdidStore udid = UdidStore.forPackage(prefs, packageName);
+            if (udid == null) {
+                stats.unavailable++;
+                log(Log.INFO, TAG, "UDID configuration missing or invalid; original APIs retained");
+                return;
+            }
+            install(Settings.Secure.class, "getString", String.class, stats, chain -> {
+                Object original = chain.proceed();
+                List<Object> args = chain.getArgs();
+                return original != null && args.size() >= 2
+                    && "android_id".equals(args.get(1)) ? udid.androidId : original;
+            });
+            install(NetworkInterface.class, "getHardwareAddress", byte[].class, stats, chain -> {
+                Object original = chain.proceed();
+                return original instanceof byte[] ? FIXTURE_MAC.clone() : original;
+            });
+            install(Build.class, "getSerial", String.class, stats, chain -> {
+                Object original = chain.proceed();
+                return original instanceof String ? udid.serial : original;
+            });
+            install(MediaDrm.class, "getPropertyByteArray", byte[].class, stats, chain -> {
+                Object original = chain.proceed();
+                return original instanceof byte[] &&
+                    "deviceUniqueId".equals(chain.getArg(0)) ? udid.drmBytes.clone() : original;
+            });
+        });
+
+        feature(prefs, "gsf_id", stats ->
+            install(ContentResolver.class, "query", Cursor.class, stats, chain -> {
                 Object original = chain.proceed();
                 if (!(original instanceof Cursor) || !isGsfIdQuery(chain.getArgs())) return original;
                 Cursor cursor = (Cursor) original;
+                MatrixCursor empty = new MatrixCursor(cursor.getColumnNames());
                 try {
-                    MatrixCursor empty = new MatrixCursor(cursor.getColumnNames());
                     cursor.close();
-                    return empty;
-                } catch (RuntimeException ignored) { return original; }
-            });
-            if (on(p, "advertising_id")) {
-                optional(loader, "com.google.android.gms.ads.identifier.AdvertisingIdClient$Info",
-                    "getId", String.class, "00000000-0000-0000-0000-000000000000");
+                } catch (RuntimeException e) {
+                    log(Log.WARN, TAG, "GSF cursor close failed", e);
+                }
+                return empty;
+            })
+        );
+        feature(prefs, "advertising_id", stats ->
+            optional(loader, "com.google.android.gms.ads.identifier.AdvertisingIdClient$Info",
+                "getId", String.class, "00000000-0000-0000-0000-000000000000", stats));
+        feature(prefs, "app_set_id", stats ->
+            optional(loader, "com.google.android.gms.appset.AppSetIdInfo",
+                "getId", String.class, "", stats));
+        feature(prefs, "drm_id", stats ->
+            install(MediaDrm.class, "getPropertyByteArray", byte[].class, stats, chain -> {
+                Object original = chain.proceed();
+                return original instanceof byte[] && "deviceUniqueId".equals(chain.getArg(0))
+                    ? new byte[0] : original;
+            }));
+        feature(prefs, "manufacturer_code", stats ->
+            mask(TelephonyManager.class, "getManufacturerCode", String.class, "", stats));
+        feature(prefs, "type_allocation", stats ->
+            mask(TelephonyManager.class, "getTypeAllocationCode", String.class, "", stats));
+        feature(prefs, "phone_number", stats -> {
+            for (String name : new String[]{"getLine1Number", "getMsisdn"}) {
+                mask(TelephonyManager.class, name, String.class, "", stats);
             }
-            if (on(p, "app_set_id")) optional(loader, "com.google.android.gms.appset.AppSetIdInfo", "getId", String.class, "");
-            if (on(p, "drm_id") && !on(p, "udid")) {
-                install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
-                    Object original = chain.proceed();
-                    return original != null && "deviceUniqueId".equals(chain.getArg(0)) ? new byte[0] : original;
-                });
+            mask(SubscriptionInfo.class, "getNumber", String.class, "", stats);
+            mask(SubscriptionManager.class, "getPhoneNumber", String.class, "", stats);
+        });
+        feature(prefs, "serial", stats ->
+            mask(Build.class, "getSerial", String.class, Build.UNKNOWN, stats));
+        feature(prefs, "carrier", stats -> {
+            for (String name : new String[]{"getNetworkOperatorName", "getSimOperatorName",
+                    "getNetworkOperator", "getSimOperator"}) {
+                mask(TelephonyManager.class, name, String.class, "", stats);
             }
-            if (on(p, "manufacturer_code")) mask(TelephonyManager.class, "getManufacturerCode", String.class, "");
-            if (on(p, "type_allocation")) mask(TelephonyManager.class, "getTypeAllocationCode", String.class, "");
-            if (on(p, "phone_number")) {
-                for (String m : new String[]{"getLine1Number", "getMsisdn"}) mask(TelephonyManager.class, m, String.class, "");
-                mask(SubscriptionInfo.class, "getNumber", String.class, "");
-                mask(SubscriptionManager.class, "getPhoneNumber", String.class, "");
-            }
-            if (on(p, "serial") && !on(p, "udid")) {
-                mask(Build.class, "getSerial", String.class, Build.UNKNOWN);
-            }
-            if (on(p, "carrier")) {
-                for (String m : new String[]{"getNetworkOperatorName", "getSimOperatorName", "getNetworkOperator", "getSimOperator"})
-                    mask(TelephonyManager.class, m, String.class, "");
-            }
-            if (on(p, "wifi_identity")) {
-                mask(WifiInfo.class, "getSSID", String.class, "<unknown ssid>");
-                mask(WifiInfo.class, "getBSSID", String.class, MASK_MAC);
-                mask(WifiInfo.class, "getMacAddress", String.class, MASK_MAC);
-            }
-            if (on(p, "bluetooth_identity")) {
-                mask(BluetoothAdapter.class, "getName", String.class, "");
-                mask(BluetoothAdapter.class, "getAddress", String.class, MASK_MAC);
-            }
-            if (on(p, "wifi_scan")) mask(WifiManager.class, "getScanResults", List.class, Collections.emptyList());
-            log(Log.INFO, TAG, "Privacy controls initialized: " + installed.size() + " hooks");
-        } catch (Throwable e) {
-            log(Log.WARN, TAG, "Initialization incomplete", e);
-        }
+        });
+        feature(prefs, "wifi_identity", stats -> {
+            mask(WifiInfo.class, "getSSID", String.class, "<unknown ssid>", stats);
+            mask(WifiInfo.class, "getBSSID", String.class, MASK_MAC, stats);
+            mask(WifiInfo.class, "getMacAddress", String.class, MASK_MAC, stats);
+        });
+        feature(prefs, "bluetooth_identity", stats -> {
+            mask(BluetoothAdapter.class, "getName", String.class, "", stats);
+            mask(BluetoothAdapter.class, "getAddress", String.class, MASK_MAC, stats);
+        });
+        feature(prefs, "wifi_scan", stats ->
+            mask(WifiManager.class, "getScanResults", List.class, Collections.emptyList(), stats));
+        log(Log.INFO, TAG, "Privacy hook registration pass completed");
     }
 
-    private static boolean on(SharedPreferences p, String key) { return p.getBoolean(key, false); }
+    private void feature(SharedPreferences prefs, String key, FeatureCoordinator.Installer installer) {
+        FeatureCoordinator.execute(key,
+            name -> prefs.getBoolean(name, false),
+            installer,
+            (name, state, counts, failure) -> {
+                String message = "Feature " + name + ": " + state
+                    + " (registered=" + counts.installed
+                    + ", reused=" + counts.reused
+                    + ", unavailable=" + counts.unavailable
+                    + ", errors=" + counts.failed + ")";
+                if (failure != null) log(Log.WARN, TAG, message, failure);
+                else log(state == FeatureCoordinator.Status.CONFIG_ERROR
+                    || state == FeatureCoordinator.Status.FAILED ? Log.WARN : Log.INFO,
+                    TAG, message);
+            });
+    }
 
     private static boolean isGsfIdQuery(List<Object> args) {
-        if (args.isEmpty() || !(args.get(0) instanceof Uri)) return false;
+        if (args == null || args.isEmpty() || !(args.get(0) instanceof Uri)) return false;
         Uri uri = (Uri) args.get(0);
-        if (!"content".equals(uri.getScheme()) || !"com.google.android.gsf.gservices".equals(uri.getAuthority())) return false;
-        for (Object a : args) {
-            if (a instanceof String[] && hasOnlyAndroidId((String[]) a)) return true;
-            if (a instanceof Bundle && hasOnlyAndroidId(((Bundle) a).getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS))) return true;
+        if (!"content".equals(uri.getScheme())
+                || !"com.google.android.gsf.gservices".equals(uri.getAuthority())) return false;
+        for (Object item : args) {
+            if (item instanceof String[] && hasOnlyAndroidId((String[]) item)) return true;
+            if (item instanceof Bundle && hasOnlyAndroidId(
+                ((Bundle) item).getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS))) return true;
         }
         return false;
     }
+
     private static boolean hasOnlyAndroidId(String[] values) {
-        return values != null && values.length == 1 && "android_id".equalsIgnoreCase(values[0]);
+        return values != null && values.length == 1
+            && "android_id".equalsIgnoreCase(values[0]);
     }
-    private void optional(ClassLoader loader, String name, String method, Class<?> result, Object replacement) {
-        try { mask(Class.forName(name, false, loader), method, result, replacement); }
-        catch (ClassNotFoundException ignored) { log(Log.INFO,TAG,"Optional SDK absent: "+name); }
-        catch (LinkageError e) { log(Log.WARN, TAG, "Optional SDK unavailable: " + name); }
+
+    private void optional(ClassLoader loader, String name, String method,
+            Class<?> returnType, Object replacement, FeatureCoordinator.Counts stats) {
+        if (loader == null) {
+            stats.unavailable++;
+            return;
+        }
+        try {
+            mask(Class.forName(name, false, loader), method, returnType, replacement, stats);
+        } catch (ClassNotFoundException e) {
+            stats.unavailable++;
+            log(Log.INFO, TAG, "Optional SDK not present: " + name);
+        } catch (LinkageError e) {
+            stats.failed++;
+            log(Log.WARN, TAG, "Optional SDK linkage failed: " + name, e);
+        }
     }
-    private void mask(Class<?> type, String method, Class<?> result, Object replacement) {
-        install(type, method, result, chain -> {
-            Object value = chain.proceed();
-            return value == null ? null : replacement;
+
+    private void mask(Class<?> type, String method, Class<?> returnType,
+            Object replacement, FeatureCoordinator.Counts stats) {
+        install(type, method, returnType, stats, chain -> {
+            Object original = chain.proceed(); // Preserve original Android permission/API exceptions.
+            return original == null ? null : replacement;
         });
     }
-    private void install(Class<?> type, String method, Class<?> result, Hooker interceptor) {
+
+    private void install(Class<?> type, String name, Class<?> returnType,
+            FeatureCoordinator.Counts stats, Hooker interceptor) {
         try {
-            for (Method m : type.getDeclaredMethods()) {
-                if (!m.getName().equals(method) || m.getReturnType() != result
-                        || !Modifier.isPublic(m.getModifiers()) || Modifier.isAbstract(m.getModifiers())) continue;
+            boolean found = false;
+            for (Method method : type.getDeclaredMethods()) {
+                if (!method.getName().equals(name) || method.getReturnType() != returnType
+                        || !Modifier.isPublic(method.getModifiers())
+                        || Modifier.isAbstract(method.getModifiers())) continue;
+                found = true;
                 synchronized (installed) {
-                    if (installed.contains(m)) continue;
+                    if (installed.contains(method)) {
+                        stats.reused++;
+                        continue;
+                    }
                     try {
-                        hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(interceptor);
-                        installed.add(m);
-                    } catch (Throwable e) {
-                        log(Log.WARN, TAG, "Hook unavailable: " + type.getSimpleName() + "." + method);
+                        hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(interceptor);
+                        installed.add(method);
+                        stats.installed++;
+                    } catch (RuntimeException | LinkageError e) {
+                        stats.failed++;
+                        log(Log.WARN, TAG,
+                            "Hook registration failed: " + type.getSimpleName() + "." + name, e);
                     }
                 }
             }
-        } catch (Throwable e) {
-            log(Log.WARN, TAG, "API unavailable: " + type.getSimpleName() + "." + method);
+            if (!found) {
+                stats.unavailable++;
+                log(Log.INFO, TAG, "Hook API unavailable: " + type.getSimpleName() + "." + name);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            stats.failed++;
+            log(Log.WARN, TAG,
+                "Hook inspection failed: " + type.getSimpleName() + "." + name, e);
         }
     }
 }
