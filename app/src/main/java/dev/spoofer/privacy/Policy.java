@@ -4,6 +4,7 @@ final class Policy {
     static final String GROUP = "privacy";
     static final String ENABLED = "enabled";
     static final String OWN_PACKAGE = "dev.spoofer.privacy";
+    static final String GAME_COMPAT_PACKAGE = "net.roslegacy.prod";
     static final String[] KEYS = {
         "android_id", "gsf_id", "advertising_id", "app_set_id", "drm_id",
         "manufacturer_code", "type_allocation", "phone_number", "serial",
@@ -25,9 +26,13 @@ final class Policy {
         "Return an empty scan list, not invented networks"
     };
     private Policy() {}
+    static boolean compatibilityExcluded(String name) {
+        return GAME_COMPAT_PACKAGE.equals(name);
+    }
     static boolean eligible(String name, int uid, boolean system) {
         return name != null && !name.isEmpty() && !OWN_PACKAGE.equals(name)
             && !"android".equals(name) && !"system".equals(name)
+            && !compatibilityExcluded(name)
             && uid >= 10000 && !system;
     }
 }

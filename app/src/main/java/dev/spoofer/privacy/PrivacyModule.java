@@ -57,6 +57,10 @@ public final class PrivacyModule extends XposedModule {
     }
 
     private boolean eligible(PackageLoadedParam param) {
+        if (Policy.compatibilityExcluded(param.getPackageName())) {
+            if (param.isFirstPackage()) log(Log.INFO,TAG,"Compatibility exclusion: original APIs retained; no profile or privacy hooks installed");
+            return false;
+        }
         ApplicationInfo ai=param.getApplicationInfo();
         boolean system=(ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
         return param.isFirstPackage() && Policy.eligible(param.getPackageName(),Process.myUid(),system);

@@ -10,6 +10,12 @@ public class PolicyTest {
         assertFalse(Policy.eligible("com.example.test",9999,false));
         assertTrue(Policy.eligible("com.example.test",10001,false));
     }
+    @Test public void compatibilityExcludedGame() {
+        assertTrue(Policy.compatibilityExcluded("net.roslegacy.prod"));
+        assertFalse(Policy.eligible("net.roslegacy.prod",10536,false));
+        assertFalse(Policy.compatibilityExcluded(null));
+        assertTrue(Policy.eligible("com.example.test",10536,false));
+    }
     @Test public void labelsMatchControls() {
         assertEquals(Policy.KEYS.length, Policy.LABELS.length);
         assertEquals(Policy.KEYS.length, Policy.DETAILS.length);

@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
         LinearLayout heading=column();
         heading.setPadding(dp(13),0,0,0);
         add(heading,text("Spoofer",29,TEXT,true),0);
-        add(heading,kicker("PRIVACY LAB  /  03"),2);
+        add(heading,kicker("PRIVACY LAB  /  04"),2);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         add(root,header,0);
 
@@ -130,6 +130,7 @@ public final class MainActivity extends Activity {
         add(checks,text("Host: "+Build.MANUFACTURER+" "+Build.MODEL,13,MUTED,false),6);
         diagnostic=text("Framework: disconnected",13,MUTED,false);
         add(checks,diagnostic,14);
+        add(checks,text("Compatibility exclusion: net.roslegacy.prod • original device and API values retained. Remove the game from LSPosed scope for a clean test.",12,MUTED,false),10);
         inspect=button("View scoped packages",false);
         inspect.setOnClickListener(v->showScope());
         copy=button("Copy diagnostic report",false);
@@ -153,7 +154,7 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((v,checked)->markDirty());
         add(root,settings,10);
         add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
-        add(root,kicker("V0.3.0   /   API 101   /   ANDROID 10+"),18);
+        add(root,kicker("V0.3.1   /   API 101   /   ANDROID 10+"),18);
         setInteractive(false);
     }
     @Override protected void onStart(){super.onStart();SpooferApp.subscribe(listener);}
@@ -210,13 +211,15 @@ public final class MainActivity extends Activity {
         if(bound==null)return;
         try{
             List<String> packages=bound.getScope();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(String name:packages) labels.add(name+(Policy.compatibilityExcluded(name)?" (compatibility excluded)":""));
             new AlertDialog.Builder(this).setTitle("LSPosed scope")
-                .setMessage(packages.isEmpty()?"No apps selected. Manage scope in LSPosed.":android.text.TextUtils.join("\n",packages))
+                .setMessage(labels.isEmpty()?"No apps selected. Manage scope in LSPosed.":android.text.TextUtils.join("\n",labels))
                 .setPositiveButton("Close",null).show();
         }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void copyReport(){
-        String report="Spoofer 0.3.0\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+        String report="Spoofer 0.3.1\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
             +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +diagnostic.getText()+"\n"+pending.getText();
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);

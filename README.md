@@ -2,13 +2,16 @@
 
 A clean-room Android 10+ LSPosed module with a low-glare charcoal and sage native Android UI. The reference is the [Device Emulator feature list](https://github.com/Xposed-Modules-Repo/dev.device.emulator); no original implementation is copied.
 
-**Experimental 0.3.0** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
+**Experimental 0.3.1** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
 
 ## Compatibility
 - Android 10+ (minSdk 29), compile SDK 36, target SDK 36.
 - Modern libxposed API 101 minimum and target (SDK 36-compatible dependencies); requires a framework with modern remote preferences. API 102 framework compatibility depends on its backward-compatibility support. Classic API 82-only and experimental API 100 frameworks are not supported.
 - Java 17, Android Gradle Plugin 9.2.1, Gradle 9.4.1.
 - No root shell, network permission, or system-server hooks.
+
+## Crash compatibility exclusion
+`net.roslegacy.prod` is excluded from both early model replacement and all privacy hooks. The original API behavior and app security checks remain untouched. The scope dialog marks the exclusion. For a clean baseline, remove the game from LSPosed scope, force-stop, and relaunch. The exclusion prevents this module's value modifications in the game but does not guarantee that unrelated game, ROM or other module failures are resolved. No game shutdown, authentication or integrity checks are intercepted.
 
 ## Custom ROM compatibility
 The app uses public Android APIs and does not require Google Play services to launch or configure. ROM detection is a read-only best-effort hint based on the public build display/host labels; a ROM that does not expose its name will appear as unidentified Android. crDroid, LineageOS, Evolution X, PixelOS and AOSP hints are supported, with no change to the host ROM. GMS client hooks are optional and absent libraries are logged rather than treated as errors. Framework connection, negotiated API, remote preferences capability, API protection and scope count are shown in the dashboard. Diagnostics can be copied without collecting unique hardware identifiers. The module explicitly uses protective exception handling for hook failures, preserves original permission exceptions, and excludes system processes. No verified runtime certification for any custom ROM is claimed.
