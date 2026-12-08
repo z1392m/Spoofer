@@ -4,7 +4,7 @@ An experimental Android 10+ modern LSPosed module and fluid native Android confi
 
 ## Runtime support
 - Android API 29+; compile/target SDK 36; Java 17, AGP 9.2.1, Gradle 9.4.1.
-- Compiles with libxposed API 102.0.0 and service 102.0.0, with `minApiVersion=101`, `targetApiVersion=102`.
+- Compiles with libxposed API 102.0.0 and service 101.0.0, with `minApiVersion=101`, `targetApiVersion=102`.
 - Requires a modern LSPosed-compatible framework advertising remote preferences. Only the module's app process writes Xposed service preferences; hooked app processes read them.
 - `net.roslegacy.prod` is excluded from model-label and privacy hooks. Security, ban, attestation, and application identity mechanisms are not bypassed.
 
