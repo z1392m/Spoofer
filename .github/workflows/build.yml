@@ -21,12 +21,12 @@ jobs:
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4.0.4
         with:
-          packages: "platform-tools platforms;android-37 build-tools;36.0.0"
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - name: Verify Android SDK
         run: |
           set -euo pipefail
           sdkmanager --version
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - name: Build and unit test
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug

@@ -1,7 +1,8 @@
 plugins { id 'com.android.application' }
 android {
     namespace 'dev.spoofer.privacy'
-    compileSdk 37
+    compileSdk 36
+    buildToolsVersion '36.0.0'
     defaultConfig {
         applicationId 'dev.spoofer.privacy'
         minSdk 29

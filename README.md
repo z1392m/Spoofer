@@ -5,7 +5,7 @@ A clean-room Android 10+ LSPosed module with a dark-green native Android UI. The
 **Experimental 0.1.0** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
 
 ## Compatibility
-- Android 10+ (minSdk 29), compile SDK 37, target SDK 36.
+- Android 10+ (minSdk 29), compile SDK 36, target SDK 36.
 - Modern libxposed API 101 minimum, 102 target; requires a framework with modern remote preferences. Classic API 82-only and experimental API 100 frameworks are not supported.
 - Java 17, Android Gradle Plugin 9.2.1, Gradle 9.4.1.
 - No root shell, network permission, or system-server hooks.
@@ -33,7 +33,7 @@ These hooks attempt to redact public API results **after** original calls, keepi
 Download the debug APK from a successful [Actions run](https://github.com/z1392m/Spoofer/actions), install, enable the module in a modern LSPosed manager and select only apps you intend to test. Open Spoofer, confirm framework connection, turn on individual controls and the master switch, save, then force-stop and reopen scoped apps. Controls are disabled by default. Restore defaults to remove redactions at next app start. System/updated-system apps and the module itself are excluded. Some apps may malfunction with redacted results.
 
 ## Build
-Install JDK 17, Gradle 9.4.1 and Android SDK platform 37/build-tools 36.0.0.
+Install JDK 17, Gradle 9.4.1 and Android SDK platform 36/build-tools 36.0.0.
 ```sh
 gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 ```
