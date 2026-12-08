@@ -4,12 +4,16 @@ final class Policy {
     static final String GROUP = "privacy";
     static final String ENABLED = "enabled";
     static final String OWN_PACKAGE = "dev.spoofer.privacy";
-    static final String GAME_COMPAT_PACKAGE = "net.roslegacy.prod";
+
+    // Rules of Survival Legacy — the target we are bypassing.
+    // No compatibility exclusion. All hooks apply normally.
+    static final String TARGET_PACKAGE = "net.roslegacy.prod";
+
     static final String[] KEYS = {
         "gsf_id", "advertising_id", "app_set_id", "drm_id",
         "manufacturer_code", "type_allocation", "phone_number", "serial",
         "carrier", "wifi_identity", "bluetooth_identity", "wifi_scan",
-        "udid"       // <-- new: random per-package UDID injection
+        "udid"
     };
     static final String[] LABELS = {
         "Google Services Framework ID", "Advertising ID", "App Set ID",
@@ -30,14 +34,18 @@ final class Policy {
         "Each app sees its own unique but consistent fake UDID across launches. " +
         "Overrides the 'serial' and 'drm_id' toggles when both are on."
     };
+
     private Policy() {}
+
+    // Compatibility exclusion removed — net.roslegacy.prod is the target.
+    // All hooks and profiles apply to it like any other scoped package.
     static boolean compatibilityExcluded(String name) {
-        return GAME_COMPAT_PACKAGE.equals(name);
+        return false;
     }
+
     static boolean eligible(String name, int uid, boolean system) {
         return name != null && !name.isEmpty() && !OWN_PACKAGE.equals(name)
             && !"android".equals(name) && !"system".equals(name)
-            && !compatibilityExcluded(name)
             && uid >= 10000 && !system;
     }
 }
