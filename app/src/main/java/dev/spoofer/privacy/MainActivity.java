@@ -101,13 +101,12 @@ public final class MainActivity extends Activity {
         choose.setOnClickListener(v->showProfilePicker());
 
         // ── Randomize All ────────────────────────────────────────────────────────
-        // Randomize All now also enables the UDID toggle so the app gets a fresh
-        // random Android ID / serial / DRM ID on the next launch, in addition to
-        // picking a new device profile and enabling all existing privacy controls.
+        // Randomize All provisions the controlled fixture identity in the writable
+        // module UI process; no identifier is provisioned in hooked processes.
         randomize=button("Randomize all",true);
         randomize.setOnClickListener(v->new AlertDialog.Builder(this)
             .setTitle("Randomize configuration")
-            .setMessage("Select a different device profile, enable all privacy controls including UDID randomization, and generate a fresh identity for each scoped app. Restart scoped apps to apply.")
+            .setMessage("Select a different device profile and enable privacy controls. Only the locally controlled test fixture receives a new test identity. Restart scoped apps to apply.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Apply",(d,w)->{
                 selectedProfile=DeviceProfile.randomOther(selectedProfile,random).id;
@@ -115,9 +114,9 @@ public final class MainActivity extends Activity {
                 for(Switch s:controls) s.setChecked(true); // includes udid toggle
                 updatePreview();
                 markDirty();
-                persist(false);
+                persist(false, true);
                 Toast.makeText(this,
-                    "Randomized. Force-stop scoped apps to apply new UDID.",
+                    "Configuration saved. Restart the controlled fixture to test its new identity.",
                     Toast.LENGTH_LONG).show();
             }).show());
         add(hero,randomize,18);
@@ -132,7 +131,7 @@ public final class MainActivity extends Activity {
         reset=button("Restore defaults",false);
         save.setOnClickListener(v->persist(false));
         reset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Restore defaults?")
-            .setMessage("Disable all privacy controls, clear stored UDIDs, and restore the original model. Restart scoped apps to apply.")
+            .setMessage("Disable all privacy controls, clear test configuration, and restore the original model. Restart scoped apps to apply.")
             .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->persist(true)).show());
         actions.addView(save,new LinearLayout.LayoutParams(0,dp(52),1));
         LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(0,dp(52),1);
@@ -145,7 +144,7 @@ public final class MainActivity extends Activity {
         copy=button("Copy diagnostic report",false);
 
         add(root,kicker("PRIVACY CONTROLS"),25);
-        add(root,text("UDID toggle: each scoped app gets a unique stable random Android ID, serial, and DRM ID. Enabling it overrides the separate serial and drm_id toggles.",12,MUTED,false),8);
+        add(root,text("UDID override is limited to the locally controlled Spoofer fixture. Other scoped apps retain original Android ID, serial and DRM identity under this toggle.",12,MUTED,false),8);
         controlCount=text("0 / "+controls.length+" selected",13,MUTED,false);
         add(root,controlCount,7);
         LinearLayout settings=panel();
@@ -221,7 +220,7 @@ public final class MainActivity extends Activity {
         refreshDiagnostics();
         String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
             +"\n\n"+diagnostic.getText()
-            +"\n\nUDID mode: each scoped app receives a unique stable random Android ID, Build serial, and DRM device ID.\nRoS Legacy: compatibility exclusion remains active.";
+            +"\n\nUDID overrides: controlled Spoofer fixture only.\nRoS Legacy: compatibility exclusion active.";
         new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
             .setNeutralButton("Copy report",(d,w)->copyReport())
             .setNegativeButton("Scope",(d,w)->showScope())
@@ -271,19 +270,26 @@ public final class MainActivity extends Activity {
         for(Switch s:controls)if(s!=null&&s.isChecked())n++;
         controlCount.setText(n+" / "+controls.length+" selected"+(master.isChecked()?"":" • master off"));
     }
-    private void persist(boolean clear){
+    private void persist(boolean clear){persist(clear,false);}
+    private void persist(boolean clear,boolean rotateFixture){
         if(prefs==null||loading)return;
         try{
             SharedPreferences.Editor e=prefs.edit();
             if(clear){
-                e.clear();
-                // Also wipe stored per-package UDIDs on restore defaults
-                UdidStore.clearAll(e);
+                e.clear(); // Includes any provisioned fixture UDID.
             } else{
                 e.remove("android_id"); // retire legacy key
                 e.putString(DeviceProfile.KEY,selectedProfile);
                 e.putBoolean(Policy.ENABLED,master.isChecked());
                 for(int i=0;i<controls.length;i++)e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
+                // The XposedService preferences are writable in the module UI,
+                // unlike getRemotePreferences() inside a hooked application.
+                // Only the local fixture can receive a generated test identifier.
+                if(controls[controls.length-1].isChecked() &&
+                    (rotateFixture || UdidStore.forPackage(prefs,Policy.LOCAL_FIXTURE_PACKAGE)==null)){
+                    e.putString(UdidStore.keyForPackage(Policy.LOCAL_FIXTURE_PACKAGE),
+                        java.util.UUID.randomUUID().toString());
+                }
             }
             if(!e.commit())throw new IllegalStateException("Commit rejected");
             load();

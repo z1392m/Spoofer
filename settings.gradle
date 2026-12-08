@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'Spoofer'
 include ':app'
+
+include ':fixture'

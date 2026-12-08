@@ -9,6 +9,8 @@ public class PolicyTest {
         assertFalse(Policy.eligible("com.example.system",10001,true));
         assertFalse(Policy.eligible("com.example.test",9999,false));
         assertTrue(Policy.eligible("com.example.test",10001,false));
+        assertTrue(Policy.isControlledTestPackage(Policy.LOCAL_FIXTURE_PACKAGE));
+        assertFalse(Policy.isControlledTestPackage("com.example.test"));
     }
     @Test public void compatibilityExcludedGame() {
         assertTrue(Policy.compatibilityExcluded("net.roslegacy.prod"));
