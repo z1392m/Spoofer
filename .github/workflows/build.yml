@@ -1,0 +1,40 @@
+name: Build Spoofer APK
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+      - name: Build and unit test
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Check module metadata and signature
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx dev.spoofer.privacy.PrivacyModule
+          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=102
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          mkdir -p dist
+          cp "$apk" dist/Spoofer-debug.apk
+          (cd dist && sha256sum Spoofer-debug.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spoofer-debug
+          path: dist/
+          if-no-files-found: error

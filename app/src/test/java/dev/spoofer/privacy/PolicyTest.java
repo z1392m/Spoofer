@@ -1,0 +1,18 @@
+package dev.spoofer.privacy;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class PolicyTest {
+    @Test public void scopeGuard() {
+        assertFalse(Policy.eligible("android",1000,true));
+        assertFalse(Policy.eligible("system",1000,true));
+        assertFalse(Policy.eligible(Policy.OWN_PACKAGE,10001,false));
+        assertFalse(Policy.eligible("com.example.system",10001,true));
+        assertFalse(Policy.eligible("com.example.test",9999,false));
+        assertTrue(Policy.eligible("com.example.test",10001,false));
+    }
+    @Test public void labelsMatchControls() {
+        assertEquals(Policy.KEYS.length, Policy.LABELS.length);
+        assertEquals(Policy.KEYS.length, Policy.DETAILS.length);
+        assertEquals(Policy.KEYS.length, new java.util.HashSet<>(java.util.Arrays.asList(Policy.KEYS)).size());
+    }
+}
