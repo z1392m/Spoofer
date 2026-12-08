@@ -2,7 +2,6 @@ package dev.spoofer.privacy;
 
 import android.app.Activity;
 import android.animation.ValueAnimator;
-import java.security.SecureRandom;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -36,9 +35,6 @@ public final class MainActivity extends Activity {
     private Switch master;
     private TextView status, summary, profileName, profileFields, pending, controlCount, diagnostic;
     private Button choose, randomize, save, reset, inspect, copy;
-    private String testReference;
-    private TextView testReferenceView;
-    private final SecureRandom referenceRandom=new SecureRandom();
     private SharedPreferences prefs;
     private XposedService bound;
     private boolean loading, dirty;
@@ -46,9 +42,6 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        SharedPreferences local=getSharedPreferences("local_diagnostics",MODE_PRIVATE);
-        testReference=local.getString("test_reference",null);
-        if(!TestReference.valid(testReference)){testReference=TestReference.next(referenceRandom,testReference);local.edit().putString("test_reference",testReference).apply();}
         ScrollView scroll=new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
@@ -103,23 +96,13 @@ public final class MainActivity extends Activity {
         profileFields.setPadding(dp(14),dp(12),dp(14),dp(12));
         profileFields.setBackground(surface(INSET,EDGE,18));
         add(hero,profileFields,12);
-        add(hero,kicker("LOCAL TEST REFERENCE"),16);
-        testReferenceView=text(testReference,18,TEXT,true);
-        testReferenceView.setTypeface(Typeface.MONOSPACE);
-        testReferenceView.setTextIsSelectable(true);
-        testReferenceView.setContentDescription("Local test reference, not a device identifier");
-        add(hero,testReferenceView,6);
-        add(hero,text("For local testing only. Never sent to scoped apps.",12,MUTED,false),4);
-        Button randomReference=button("Randomize test reference",false);
-        randomReference.setOnClickListener(v->rotateTestReference());
-        add(hero,randomReference,10);
         add(hero,text("Model labels only • restart scoped apps to apply",12,MUTED,false),12);
         choose=button("Choose device",false);
         choose.setOnClickListener(v->showProfilePicker());
         randomize=button("Randomize all",true);
         randomize.setOnClickListener(v->new AlertDialog.Builder(this)
             .setTitle("Randomize configuration")
-            .setMessage("Select a different model, regenerate the local test reference, and enable existing redaction controls. The reference remains private to Spoofer; real device identifiers are not randomized.")
+            .setMessage("Select a different model and enable existing privacy controls. Restart scoped apps to apply.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Apply",(d,w)->{
                 selectedProfile=DeviceProfile.randomOther(selectedProfile,random).id;
@@ -128,7 +111,6 @@ public final class MainActivity extends Activity {
                 updatePreview();
                 markDirty();
                 persist(false);
-                rotateTestReference();
             }).show());
         add(hero,randomize,18);
         add(hero,choose,8);
@@ -171,7 +153,7 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((v,checked)->markDirty());
         add(root,settings,10);
         add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
-        add(root,kicker("V0.3.4   /   ANDROID 10+"),18);
+        add(root,kicker("V0.3.5   /   ANDROID 10+"),18);
         if(state==null && ValueAnimator.areAnimatorsEnabled()){
             root.setAlpha(0f);root.setTranslationY(dp(8));
             root.animate().alpha(1f).translationY(0f).setDuration(180).start();
@@ -228,20 +210,10 @@ public final class MainActivity extends Activity {
             inspect.setEnabled(true);
         }catch(RuntimeException e){diagnostic.setText("Framework diagnostics unavailable");inspect.setEnabled(false);}
     }
-    private void rotateTestReference(){
-        String next=TestReference.next(referenceRandom,testReference);
-        if(!getSharedPreferences("local_diagnostics",MODE_PRIVATE).edit().putString("test_reference",next).commit()){
-            Toast.makeText(this,"Could not save local test reference",Toast.LENGTH_SHORT).show();
-            return;
-        }
-        testReference=next;
-        testReferenceView.setText(next);
-    }
     private void showDetails(){
         refreshDiagnostics();
         String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
             +"\n\n"+diagnostic.getText()
-            +"\n\nLocal test reference (Spoofer only):\n"+testReference
             +"\n\nAndroid ID: original platform value retained.\nRoS Legacy: compatibility exclusion remains active.";
         new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
             .setNeutralButton("Copy report",(d,w)->copyReport())
@@ -260,9 +232,9 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void copyReport(){
-        String report="Spoofer 0.3.4\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+        String report="Spoofer 0.3.5\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
             +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
-            +diagnostic.getText()+"\n"+pending.getText()+"\nLocal test reference (not a device UDID): "+testReference;
+            +diagnostic.getText()+"\n"+pending.getText();
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
         if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Spoofer diagnostics",report));
             Toast.makeText(this,"Diagnostic report copied",Toast.LENGTH_SHORT).show();}
