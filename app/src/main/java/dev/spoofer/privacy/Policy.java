@@ -8,13 +8,15 @@ final class Policy {
     static final String[] KEYS = {
         "gsf_id", "advertising_id", "app_set_id", "drm_id",
         "manufacturer_code", "type_allocation", "phone_number", "serial",
-        "carrier", "wifi_identity", "bluetooth_identity", "wifi_scan"
+        "carrier", "wifi_identity", "bluetooth_identity", "wifi_scan",
+        "udid"       // <-- new: random per-package UDID injection
     };
     static final String[] LABELS = {
         "Google Services Framework ID", "Advertising ID", "App Set ID",
         "Media DRM ID", "Manufacturer code", "Type allocation code", "Phone number",
         "Hardware serial", "Carrier details", "Wi-Fi identity", "Bluetooth adapter identity",
-        "Wi-Fi scan results"
+        "Wi-Fi scan results",
+        "UDID / Android ID randomize"
     };
     static final String[] DETAILS = {
         "Redact explicit android_id queries",
@@ -23,7 +25,10 @@ final class Policy {
         "Suppress exposed TAC values", "Hide readable line and subscription numbers",
         "Redact Build.getSerial()", "Suppress carrier names and operator codes",
         "Mask SSID, BSSID and Wi-Fi MAC", "Mask local adapter name and MAC",
-        "Return an empty scan list, not invented networks"
+        "Return an empty scan list, not invented networks",
+        "Inject a stable random Android ID, Build serial, and MediaDrm device ID per scoped app. " +
+        "Each app sees its own unique but consistent fake UDID across launches. " +
+        "Overrides the 'serial' and 'drm_id' toggles when both are on."
     };
     private Policy() {}
     static boolean compatibilityExcluded(String name) {
