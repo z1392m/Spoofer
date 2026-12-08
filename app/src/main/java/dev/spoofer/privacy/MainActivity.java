@@ -2,14 +2,17 @@ package dev.spoofer.privacy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.os.Build;
-import java.util.Random;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -19,211 +22,307 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import io.github.libxposed.service.XposedService;
+import java.util.List;
+import java.util.Random;
 
 public final class MainActivity extends Activity {
-    private static final int BG = Color.rgb(9,17,15), PANEL = Color.rgb(17,31,25);
-    private static final int ACCENT = Color.rgb(102,242,164), TEXT = Color.rgb(233,248,239);
-    private static final int MUTED = Color.rgb(145,174,159), EDGE = Color.rgb(39,66,51);
-    private final Switch[] controls = new Switch[Policy.KEYS.length];
+    private static final int BG=0xff101413, PANEL=0xff191f1d, INSET=0xff121815;
+    private static final int ACCENT=0xffa2d9b8, TEXT=0xffe7eeea, MUTED=0xff9baaa2, EDGE=0xff303d36;
+    private final Switch[] controls=new Switch[Policy.KEYS.length];
+    private final Random random=new Random();
+    private String selectedProfile=DeviceProfile.ORIGINAL;
     private Switch master;
-    private TextView status, summary, profilePreview;
-    private String selectedProfile = DeviceProfile.ORIGINAL;
-    private final Random random = new Random();
-    private Button save, reset, chooseProfile, randomizeAll;
+    private TextView status, summary, profileName, profileFields, pending, controlCount, diagnostic;
+    private Button choose, randomize, save, reset, inspect, copy;
     private SharedPreferences prefs;
     private XposedService bound;
-    private boolean loading;
-    private final SpooferApp.Listener listener = service -> runOnUiThread(() -> connect(service));
+    private boolean loading, dirty;
+    private final SpooferApp.Listener listener=service->runOnUiThread(()->connect(service));
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll=new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(18), dp(20), dp(28));
-        scroll.addView(root, new ScrollView.LayoutParams(-1,-2));
-        scroll.setOnApplyWindowInsetsListener((v,insets) -> {
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        scroll.setClipToPadding(false);
+        LinearLayout root=column();
+        root.setPadding(dp(20),dp(18),dp(20),dp(28));
+        scroll.addView(root,new ScrollView.LayoutParams(-1,-2));
+        scroll.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=30) {
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-            } else {
-                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            }
+            } else v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
             return insets;
         });
         setContentView(scroll);
-        add(root, text("S / PRIVACY LAB", 12, ACCENT, true), 0);
-        add(root, text("Spoofer", 38, TEXT, true), 4);
-        add(root, text("App-scoped identifier controls", 15, MUTED, false), 2);
-        LinearLayout card = panel();
-        status = text("FRAMEWORK  /  DISCONNECTED", 13, MUTED, true);
-        add(card, status, 0);
-        summary = text("Enable the module in LSPosed and select user-installed apps there.", 14, MUTED, false);
-        add(card, summary, 10);
-        master = toggle("Privacy controls", "Off by default. Only applies to selected apps.");
-        add(card, master, 14);
-        add(root, card, 20);
-        add(root, text("DEVICE PROFILE / COMPATIBILITY LAB", 12, ACCENT, true), 24);
-        LinearLayout deviceCard = panel();
-        profilePreview = text("", 17, TEXT, true);
-        add(deviceCard, profilePreview, 0);
-        add(deviceCard, text("Public model labels only. Applied at the next scoped app launch when enabled. Preview is not runtime verification.", 13, MUTED, false), 10);
-        chooseProfile = button("CHOOSE DEVICE", false);
-        chooseProfile.setOnClickListener(v -> showProfilePicker());
-        add(deviceCard, chooseProfile, 12);
-        randomizeAll = button("RANDOMIZE ALL", true);
-        randomizeAll.setOnClickListener(v -> {
-            new AlertDialog.Builder(this)
-                .setTitle("Randomize profile and enable privacy controls?")
-                .setMessage("Chooses a different device model, enables all existing redaction controls and saves. Restart your scoped test apps. Real unique identifiers are not randomized.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Randomize", (d,w) -> {
-                    selectedProfile = DeviceProfile.randomOther(selectedProfile,random).id;
-                    master.setChecked(true);
-                    for(Switch s:controls) s.setChecked(true);
-                    updateProfilePreview();
-                    persist(false);
-                }).show();
-        });
-        add(deviceCard, randomizeAll, 8);
-        add(root, deviceCard, 8);
-        updateProfilePreview();
-        add(root, text("IDENTIFIERS & NETWORK", 12, ACCENT, true), 26);
-        for (int i=0; i<controls.length; i++) {
-            LinearLayout row = panel();
-            controls[i] = toggle(Policy.LABELS[i], Policy.DETAILS[i]);
-            add(row, controls[i], 0);
-            add(root, row, 8);
+
+        LinearLayout header=row();
+        TextView mark=text("S /",22,ACCENT,true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(surface(INSET,EDGE,14));
+        header.addView(mark,new LinearLayout.LayoutParams(dp(54),dp(54)));
+        LinearLayout heading=column();
+        heading.setPadding(dp(13),0,0,0);
+        add(heading,text("Spoofer",29,TEXT,true),0);
+        add(heading,kicker("PRIVACY LAB  /  03"),2);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        add(root,header,0);
+
+        LinearLayout framework=panel();
+        status=kicker("FRAMEWORK OFFLINE");
+        summary=text("Enable the module and select your test apps in LSPosed.",13,MUTED,false);
+        add(framework,status,0);
+        add(framework,summary,8);
+        master=toggle("Privacy controls");
+        add(framework,master,10);
+        add(root,framework,24);
+
+        add(root,kicker("01  /  DEVICE PROFILE"),25);
+        LinearLayout hero=panel();
+        add(hero,kicker("REQUESTED MODEL"),0);
+        profileName=text("",26,TEXT,true);
+        add(hero,profileName,10);
+        profileFields=text("",14,MUTED,false);
+        profileFields.setTypeface(Typeface.MONOSPACE);
+        add(hero,profileFields,12);
+        add(hero,text("Model labels only • restart scoped apps to apply",12,MUTED,false),12);
+        choose=button("Choose device",false);
+        choose.setOnClickListener(v->showProfilePicker());
+        randomize=button("Randomize all",true);
+        randomize.setOnClickListener(v->new AlertDialog.Builder(this)
+            .setTitle("Randomize configuration")
+            .setMessage("Select a different model and enable all existing redaction controls. Save and restart your scoped test apps. Unique identifiers are not randomized.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Apply",(d,w)->{
+                selectedProfile=DeviceProfile.randomOther(selectedProfile,random).id;
+                master.setChecked(true);
+                for(Switch s:controls) s.setChecked(true);
+                updatePreview();
+                markDirty();
+                persist(false);
+            }).show());
+        add(hero,choose,16);
+        add(hero,randomize,8);
+        add(root,hero,10);
+        pending=text("No configuration loaded",12,MUTED,false);
+        add(root,pending,10);
+        updatePreview();
+
+        LinearLayout actions=row();
+        save=button("Save changes",true);
+        reset=button("Restore defaults",false);
+        save.setOnClickListener(v->persist(false));
+        reset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Restore defaults?")
+            .setMessage("Disable all privacy controls and restore the original model after restarting scoped apps.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->persist(true)).show());
+        actions.addView(save,new LinearLayout.LayoutParams(0,dp(52),1));
+        LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(0,dp(52),1);
+        second.leftMargin=dp(8);
+        actions.addView(reset,second);
+        add(root,actions,12);
+
+        add(root,kicker("02  /  ROM & FRAMEWORK"),27);
+        LinearLayout checks=panel();
+        add(checks,text(RomInfo.family(Build.DISPLAY,Build.HOST),21,TEXT,true),0);
+        add(checks,text("Android "+Build.VERSION.RELEASE+"  •  API "+Build.VERSION.SDK_INT,14,MUTED,false),6);
+        add(checks,text("Host: "+Build.MANUFACTURER+" "+Build.MODEL,13,MUTED,false),6);
+        diagnostic=text("Framework: disconnected",13,MUTED,false);
+        add(checks,diagnostic,14);
+        inspect=button("View scoped packages",false);
+        inspect.setOnClickListener(v->showScope());
+        copy=button("Copy diagnostic report",false);
+        copy.setOnClickListener(v->copyReport());
+        add(checks,inspect,14);
+        add(checks,copy,8);
+        add(root,checks,10);
+
+        add(root,kicker("03  /  PRIVACY CONTROLS"),27);
+        controlCount=text("0 / "+controls.length+" selected",13,MUTED,false);
+        add(root,controlCount,7);
+        LinearLayout settings=panel();
+        for(int i=0;i<controls.length;i++) {
+            if(i>0) { View line=new View(this); line.setBackgroundColor(EDGE);
+                LinearLayout.LayoutParams sep=new LinearLayout.LayoutParams(-1,dp(1)); sep.topMargin=dp(12);sep.bottomMargin=dp(12);settings.addView(line,sep); }
+            controls[i]=toggle(Policy.LABELS[i]);
+            add(settings,controls[i],0);
+            add(settings,text(Policy.DETAILS[i],12,MUTED,false),2);
+            controls[i].setOnCheckedChangeListener((v,checked)->markDirty());
         }
-        save = button("SAVE CONFIGURATION", true);
-        save.setOnClickListener(v -> persist(false));
-        add(root, save, 22);
-        reset = button("RESTORE DEFAULTS", false);
-        reset.setOnClickListener(v -> persist(true));
-        add(root, reset, 8);
-        add(root, text("Changes apply when scoped apps restart. No system-wide changes. No network permission. Experimental: SDK and ROM coverage varies.", 13, MUTED, false), 18);
-        add(root, text("0.2.0  /  Android 10+  /  libxposed API 101", 12, MUTED, false), 16);
+        master.setOnCheckedChangeListener((v,checked)->markDirty());
+        add(root,settings,10);
+        add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
+        add(root,kicker("V0.3.0   /   API 101   /   ANDROID 10+"),18);
         setInteractive(false);
     }
-    @Override protected void onStart() { super.onStart(); SpooferApp.subscribe(listener); }
-    @Override protected void onStop() { SpooferApp.unsubscribe(listener); super.onStop(); }
-    private void connect(XposedService service) {
-        if (service == bound && prefs != null) {
-            try { summary.setText(service.getFrameworkName() + "  •  " + service.getScope().size() + " scoped packages. Manage scope in LSPosed."); }
-            catch (RuntimeException ignored) { }
-            return;
-        }
-        bound = service;
-        prefs = null;
+    @Override protected void onStart(){super.onStart();SpooferApp.subscribe(listener);}
+    @Override protected void onStop(){SpooferApp.unsubscribe(listener);super.onStop();}
+    private void connect(XposedService service){
+        if(service==bound && prefs!=null){refreshDiagnostics();return;}
+        bound=service;
+        prefs=null;
         setInteractive(false);
-        if (service == null) {
-            status.setText("FRAMEWORK  /  DISCONNECTED");
+        if(service==null){
+            status.setText("FRAMEWORK OFFLINE");
             status.setTextColor(MUTED);
-            summary.setText("Enable the module in LSPosed and select user-installed apps there.");
+            summary.setText("Enable Spoofer in LSPosed and select your test apps.");
+            pending.setText("Configuration unavailable");
+            refreshDiagnostics();
             return;
         }
-        try {
-            prefs = service.getRemotePreferences(Policy.GROUP);
-            status.setText("FRAMEWORK  /  CONNECTED  •  API " + service.getApiVersion());
-            status.setTextColor(ACCENT);
-            summary.setText(service.getFrameworkName() + "  •  " + service.getScope().size() + " scoped packages. Manage scope in LSPosed.");
+        try{
+            refreshDiagnostics();
+            if(service.getApiVersion()<101){status.setText("FRAMEWORK API TOO OLD");return;}
+            if((service.getFrameworkProperties()&XposedService.PROP_CAP_REMOTE)==0){
+                status.setText("REMOTE PREFERENCES UNSUPPORTED");
+                summary.setText("This framework does not advertise the required remote preferences capability.");
+                return;
+            }
+            prefs=service.getRemotePreferences(Policy.GROUP);
             load();
             setInteractive(true);
-        } catch (RuntimeException e) {
-            prefs = null;
-            status.setText("FRAMEWORK  /  PREFERENCES UNAVAILABLE");
+            status.setText("FRAMEWORK CONNECTED");
+            status.setTextColor(ACCENT);
+        }catch(RuntimeException e){
+            prefs=null;
+            status.setText("CONFIGURATION UNAVAILABLE");
             status.setTextColor(MUTED);
-            summary.setText("Check framework compatibility and reopen Spoofer.");
+            pending.setText("Remote preferences could not be read");
+            setInteractive(false);
         }
     }
-    private void load() {
-        loading = true;
-        try {
-            String stored = prefs.getString(DeviceProfile.KEY,DeviceProfile.ORIGINAL);
-            selectedProfile = DeviceProfile.find(stored) != null ? stored : DeviceProfile.ORIGINAL;
-            updateProfilePreview();
-            master.setChecked(prefs.getBoolean(Policy.ENABLED, false));
-            for (int i=0;i<controls.length;i++) controls[i].setChecked(prefs.getBoolean(Policy.KEYS[i], false));
-        } finally { loading = false; }
+    private void refreshDiagnostics(){
+        if(bound==null){diagnostic.setText("Framework: disconnected");return;}
+        try{
+            long flags=bound.getFrameworkProperties();
+            int count=bound.getScope().size();
+            String remote=(flags&XposedService.PROP_CAP_REMOTE)!=0?"available":"not advertised";
+            String protection=(flags&XposedService.PROP_RT_API_PROTECTION)!=0?"enabled":"not advertised";
+            summary.setText(bound.getFrameworkName()+"  •  API "+bound.getApiVersion()+"  •  "+count+" scoped packages");
+            diagnostic.setText("Framework: "+bound.getFrameworkName()+" "+bound.getFrameworkVersion()
+                +"\nAPI: "+bound.getApiVersion()+"\nRemote preferences: "+remote
+                +"\nAPI protection: "+protection+"\nScoped packages: "+count);
+            inspect.setEnabled(true);
+        }catch(RuntimeException e){diagnostic.setText("Framework diagnostics unavailable");inspect.setEnabled(false);}
     }
-    private void persist(boolean clear) {
-        if (prefs == null || loading) return;
-        try {
-            SharedPreferences.Editor e = prefs.edit();
-            if (clear) e.clear();
-            else {
-                e.putString(DeviceProfile.KEY, selectedProfile);
+    private void showScope(){
+        if(bound==null)return;
+        try{
+            List<String> packages=bound.getScope();
+            new AlertDialog.Builder(this).setTitle("LSPosed scope")
+                .setMessage(packages.isEmpty()?"No apps selected. Manage scope in LSPosed.":android.text.TextUtils.join("\n",packages))
+                .setPositiveButton("Close",null).show();
+        }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
+    }
+    private void copyReport(){
+        String report="Spoofer 0.3.0\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+            +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
+            +diagnostic.getText()+"\n"+pending.getText();
+        ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Spoofer diagnostics",report));
+            Toast.makeText(this,"Diagnostic report copied",Toast.LENGTH_SHORT).show();}
+    }
+    private void load(){
+        loading=true;
+        try{
+            String value=prefs.getString(DeviceProfile.KEY,DeviceProfile.ORIGINAL);
+            selectedProfile=DeviceProfile.find(value)==null?DeviceProfile.ORIGINAL:value;
+            master.setChecked(prefs.getBoolean(Policy.ENABLED,false));
+            for(int i=0;i<controls.length;i++)controls[i].setChecked(prefs.getBoolean(Policy.KEYS[i],false));
+            updatePreview();
+        }finally{loading=false;}
+        dirty=false;
+        pending.setText("Saved configuration • restart apps to apply");
+        updateCount();
+    }
+    private void markDirty(){
+        if(loading)return;
+        dirty=true;
+        pending.setText("Unsaved changes");
+        pending.setTextColor(ACCENT);
+        updateCount();
+    }
+    private void updateCount(){
+        int n=0;
+        for(Switch s:controls)if(s!=null&&s.isChecked())n++;
+        controlCount.setText(n+" / "+controls.length+" selected"+(master.isChecked()?"":" • master off"));
+    }
+    private void persist(boolean clear){
+        if(prefs==null||loading)return;
+        try{
+            SharedPreferences.Editor e=prefs.edit();
+            if(clear)e.clear();
+            else{
+                e.putString(DeviceProfile.KEY,selectedProfile);
                 e.putBoolean(Policy.ENABLED,master.isChecked());
-                for (int i=0;i<controls.length;i++) e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
+                for(int i=0;i<controls.length;i++)e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
             }
-            if (!e.commit()) throw new IllegalStateException("Commit failed");
-            if (clear) load();
+            if(!e.commit())throw new IllegalStateException("Commit rejected");
+            load();
+            pending.setTextColor(MUTED);
             Toast.makeText(this,"Saved. Force-stop and reopen scoped apps.",Toast.LENGTH_LONG).show();
-        } catch (RuntimeException e) {
-            Toast.makeText(this,"Could not save. Check LSPosed connection.",Toast.LENGTH_LONG).show();
+        }catch(RuntimeException e){
+            dirty=true;
+            pending.setText("Save failed • changes not confirmed");
+            Toast.makeText(this,"Configuration could not be saved",Toast.LENGTH_LONG).show();
         }
     }
-    private void setInteractive(boolean enabled) {
-        chooseProfile.setEnabled(enabled);
-        randomizeAll.setEnabled(enabled);
+    private void setInteractive(boolean enabled){
         master.setEnabled(enabled);
-        for (Switch s:controls) s.setEnabled(enabled);
-        save.setEnabled(enabled);
-        reset.setEnabled(enabled);
-        save.setAlpha(enabled?1f:0.45f);
-        reset.setAlpha(enabled?1f:0.45f);
+        for(Switch s:controls)s.setEnabled(enabled);
+        for(Button b:new Button[]{choose,randomize,save,reset}){b.setEnabled(enabled);b.setAlpha(enabled?1f:.45f);}
+        inspect.setEnabled(bound!=null);
     }
-    private void showProfilePicker() {
-        String[] labels = new String[DeviceProfile.CATALOG.length+1];
-        labels[0] = "Original device";
-        int current = 0;
-        for(int i=0;i<DeviceProfile.CATALOG.length;i++) {
-            DeviceProfile p = DeviceProfile.CATALOG[i];
-            labels[i+1] = p.label;
-            if(p.id.equals(selectedProfile)) current=i+1;
+    private void showProfilePicker(){
+        String[] labels=new String[DeviceProfile.CATALOG.length+1];
+        labels[0]="Original device";int current=0;
+        for(int i=0;i<DeviceProfile.CATALOG.length;i++){
+            DeviceProfile p=DeviceProfile.CATALOG[i];labels[i+1]=p.label;
+            if(p.id.equals(selectedProfile))current=i+1;
         }
-        new AlertDialog.Builder(this).setTitle("Select test device")
+        new AlertDialog.Builder(this).setTitle("Select a device profile")
             .setSingleChoiceItems(labels,current,(dialog,index)->{
                 selectedProfile=index==0?DeviceProfile.ORIGINAL:DeviceProfile.CATALOG[index-1].id;
-                updateProfilePreview();
-                dialog.dismiss();
+                updatePreview();markDirty();dialog.dismiss();
             }).setNegativeButton("Cancel",null).show();
     }
-    private void updateProfilePreview() {
+    private void updatePreview(){
         DeviceProfile p=DeviceProfile.find(selectedProfile);
-        if(p==null) profilePreview.setText("ORIGINAL DEVICE\n"+Build.MANUFACTURER+" "+Build.MODEL+"\nBrand: "+Build.BRAND);
-        else profilePreview.setText(p.label+"\nModel: "+p.model+"\nBrand: "+p.brand+"\nManufacturer: "+p.manufacturer);
+        profileName.setText(p==null?"Original device":p.label);
+        profileFields.setText("MODEL   "+(p==null?Build.MODEL:p.model)
+            +"\nBRAND   "+(p==null?Build.BRAND:p.brand)
+            +"\nMAKER   "+(p==null?Build.MANUFACTURER:p.manufacturer));
     }
-    private int dp(float n){ return Math.round(n*getResources().getDisplayMetrics().density); }
-    private TextView text(String value,int size,int color,boolean bold) {
-        TextView t=new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color);
-        if(bold) t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); return t;
+    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private TextView text(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        if(bold)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        t.setLineSpacing(dp(2),1f);return t;
     }
-    private GradientDrawable surface(int color,int stroke,int radius) {
-        GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius));
-        d.setStroke(dp(1),stroke); return d;
+    private TextView kicker(String s){TextView t=text(s,11,ACCENT,true);t.setLetterSpacing(.09f);return t;}
+    private GradientDrawable surface(int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));d.setStroke(dp(1),stroke);return d;
     }
-    private LinearLayout panel(){
-        LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(16),dp(14),dp(16),dp(14)); l.setBackground(surface(PANEL,EDGE,16)); return l;
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private LinearLayout panel(){LinearLayout l=column();l.setPadding(dp(17),dp(17),dp(17),dp(17));l.setBackground(surface(PANEL,EDGE,20));return l;}
+    private void add(LinearLayout p,View child,int margin){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(margin);p.addView(child,lp);
     }
-    private void add(LinearLayout p,View child,int margin) {
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(margin); p.addView(child,lp);
-    }
-    private Switch toggle(String title,String detail) {
-        Switch s=new Switch(this);
-        s.setText(title+"\n"+detail); s.setTextColor(TEXT); s.setTextSize(14); s.setMinHeight(dp(56));
-        s.setSwitchPadding(dp(16)); s.setShowText(false);
+    private Switch toggle(String title){
+        Switch s=new Switch(this);s.setText(title);s.setTextColor(TEXT);s.setTextSize(15);s.setMinHeight(dp(48));
+        s.setSwitchPadding(dp(12));s.setShowText(false);
         int[][] states={{android.R.attr.state_checked},{}};
         s.setThumbTintList(new ColorStateList(states,new int[]{ACCENT,MUTED}));
-        s.setTrackTintList(new ColorStateList(states,new int[]{EDGE,Color.rgb(44,56,49)}));
-        return s;
+        s.setTrackTintList(new ColorStateList(states,new int[]{0xff456650,0xff3b4540}));return s;
     }
-    private Button button(String label,boolean primary){
-        Button b=new Button(this); b.setText(label); b.setTextSize(13); b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        b.setTextColor(primary?BG:ACCENT); b.setMinHeight(dp(52)); b.setBackground(surface(primary?ACCENT:PANEL,primary?ACCENT:EDGE,14)); return b;
+    private Button button(String title,boolean primary){
+        Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(14);
+        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setMinHeight(dp(52));
+        b.setTextColor(primary?BG:TEXT);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x22000000:0x22ffffff),
+            surface(primary?ACCENT:INSET,primary?ACCENT:EDGE,15),null));
+        b.setStateListAnimator(null);return b;
     }
 }

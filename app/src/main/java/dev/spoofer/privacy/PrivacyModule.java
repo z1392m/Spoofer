@@ -33,12 +33,16 @@ public final class PrivacyModule extends XposedModule {
     private final Set<Method> installed = new HashSet<>();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded in app process");
+        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded in app process; API "+getApiVersion());
     }
 
     @Override public void onPackageLoaded(PackageLoadedParam param) {
         if (!eligible(param)) return;
         try {
+            if ((getFrameworkProperties() & PROP_CAP_REMOTE)==0) {
+                log(Log.WARN,TAG,"Remote preferences capability unavailable");
+                return;
+            }
             SharedPreferences p=getRemotePreferences(Policy.GROUP);
             if(!p.getBoolean(Policy.ENABLED,false)) {
                 log(Log.INFO,TAG,"Profile skipped: master switch disabled");
@@ -88,6 +92,10 @@ public final class PrivacyModule extends XposedModule {
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!eligible(param)) return;
         try {
+            if ((getFrameworkProperties() & PROP_CAP_REMOTE)==0) {
+                log(Log.WARN,TAG,"Remote preferences capability unavailable");
+                return;
+            }
             SharedPreferences p = getRemotePreferences(Policy.GROUP);
             if (!p.getBoolean(Policy.ENABLED, false)) {
                 log(Log.INFO,TAG,"Privacy hooks skipped: master switch disabled");
@@ -163,7 +171,7 @@ public final class PrivacyModule extends XposedModule {
     }
     private void optional(ClassLoader loader, String name, String method, Class<?> result, Object replacement) {
         try { mask(Class.forName(name, false, loader), method, result, replacement); }
-        catch (ClassNotFoundException ignored) { /* Optional client SDK absent. */ }
+        catch (ClassNotFoundException ignored) { log(Log.INFO,TAG,"Optional client SDK absent (normal on many AOSP builds): "+name); }
         catch (LinkageError e) { log(Log.WARN, TAG, "Optional client SDK unavailable: " + name); }
     }
     private void mask(Class<?> type, String method, Class<?> result, Object replacement) {
@@ -180,7 +188,7 @@ public final class PrivacyModule extends XposedModule {
                 synchronized (installed) {
                     if (installed.contains(m)) continue;
                     try {
-                        hook(m).intercept(interceptor);
+                        hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(interceptor);
                         installed.add(m);
                     } catch (Throwable e) {
                         log(Log.WARN, TAG, "Hook unavailable: " + type.getSimpleName() + "." + method);
