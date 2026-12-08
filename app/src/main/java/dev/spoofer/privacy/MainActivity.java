@@ -99,18 +99,26 @@ public final class MainActivity extends Activity {
         add(hero,text("Model labels only • restart scoped apps to apply",12,MUTED,false),12);
         choose=button("Choose device",false);
         choose.setOnClickListener(v->showProfilePicker());
+
+        // ── Randomize All ────────────────────────────────────────────────────────
+        // Randomize All now also enables the UDID toggle so the app gets a fresh
+        // random Android ID / serial / DRM ID on the next launch, in addition to
+        // picking a new device profile and enabling all existing privacy controls.
         randomize=button("Randomize all",true);
         randomize.setOnClickListener(v->new AlertDialog.Builder(this)
             .setTitle("Randomize configuration")
-            .setMessage("Select a different model and enable existing privacy controls. Restart scoped apps to apply.")
+            .setMessage("Select a different device profile, enable all privacy controls including UDID randomization, and generate a fresh identity for each scoped app. Restart scoped apps to apply.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Apply",(d,w)->{
                 selectedProfile=DeviceProfile.randomOther(selectedProfile,random).id;
                 master.setChecked(true);
-                for(Switch s:controls) s.setChecked(true);
+                for(Switch s:controls) s.setChecked(true); // includes udid toggle
                 updatePreview();
                 markDirty();
                 persist(false);
+                Toast.makeText(this,
+                    "Randomized. Force-stop scoped apps to apply new UDID.",
+                    Toast.LENGTH_LONG).show();
             }).show());
         add(hero,randomize,18);
         add(hero,choose,8);
@@ -124,7 +132,7 @@ public final class MainActivity extends Activity {
         reset=button("Restore defaults",false);
         save.setOnClickListener(v->persist(false));
         reset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Restore defaults?")
-            .setMessage("Disable all privacy controls and restore the original model after restarting scoped apps.")
+            .setMessage("Disable all privacy controls, clear stored UDIDs, and restore the original model. Restart scoped apps to apply.")
             .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->persist(true)).show());
         actions.addView(save,new LinearLayout.LayoutParams(0,dp(52),1));
         LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(0,dp(52),1);
@@ -132,13 +140,12 @@ public final class MainActivity extends Activity {
         actions.addView(reset,second);
         add(root,actions,12);
 
-        // Diagnostics are available from the Info action, not a dashboard section.
         diagnostic=text("Framework: disconnected",13,MUTED,false);
         inspect=button("View scoped packages",false);
         copy=button("Copy diagnostic report",false);
 
         add(root,kicker("PRIVACY CONTROLS"),25);
-        add(root,text("Android ID • original value retained for compatibility",12,MUTED,false),8);
+        add(root,text("UDID toggle: each scoped app gets a unique stable random Android ID, serial, and DRM ID. Enabling it overrides the separate serial and drm_id toggles.",12,MUTED,false),8);
         controlCount=text("0 / "+controls.length+" selected",13,MUTED,false);
         add(root,controlCount,7);
         LinearLayout settings=panel();
@@ -153,7 +160,7 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((v,checked)->markDirty());
         add(root,settings,10);
         add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
-        add(root,kicker("V0.3.5   /   ANDROID 10+"),18);
+        add(root,kicker("V0.4.0   /   ANDROID 10+"),18);
         if(state==null && ValueAnimator.areAnimatorsEnabled()){
             root.setAlpha(0f);root.setTranslationY(dp(8));
             root.animate().alpha(1f).translationY(0f).setDuration(180).start();
@@ -214,7 +221,7 @@ public final class MainActivity extends Activity {
         refreshDiagnostics();
         String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
             +"\n\n"+diagnostic.getText()
-            +"\n\nAndroid ID: original platform value retained.\nRoS Legacy: compatibility exclusion remains active.";
+            +"\n\nUDID mode: each scoped app receives a unique stable random Android ID, Build serial, and DRM device ID.\nRoS Legacy: compatibility exclusion remains active.";
         new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
             .setNeutralButton("Copy report",(d,w)->copyReport())
             .setNegativeButton("Scope",(d,w)->showScope())
@@ -232,7 +239,7 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void copyReport(){
-        String report="Spoofer 0.3.5\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+        String report="Spoofer 0.4.0\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
             +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +diagnostic.getText()+"\n"+pending.getText();
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -268,9 +275,12 @@ public final class MainActivity extends Activity {
         if(prefs==null||loading)return;
         try{
             SharedPreferences.Editor e=prefs.edit();
-            if(clear)e.clear();
-            else{
-                e.remove("android_id"); // Retire legacy null-producing preference.
+            if(clear){
+                e.clear();
+                // Also wipe stored per-package UDIDs on restore defaults
+                UdidStore.clearAll(e);
+            } else{
+                e.remove("android_id"); // retire legacy key
                 e.putString(DeviceProfile.KEY,selectedProfile);
                 e.putBoolean(Policy.ENABLED,master.isChecked());
                 for(int i=0;i<controls.length;i++)e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
