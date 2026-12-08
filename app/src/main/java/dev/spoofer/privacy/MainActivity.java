@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
         reset.setOnClickListener(v -> persist(true));
         add(root, reset, 8);
         add(root, text("Changes apply when scoped apps restart. No system-wide changes. No network permission. Experimental: SDK and ROM coverage varies.", 13, MUTED, false), 18);
-        add(root, text("0.1.0  /  Android 10+  /  libxposed 101–102", 12, MUTED, false), 16);
+        add(root, text("0.1.0  /  Android 10+  /  libxposed API 101", 12, MUTED, false), 16);
         setInteractive(false);
     }
     @Override protected void onStart() { super.onStart(); SpooferApp.subscribe(listener); }

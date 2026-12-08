@@ -6,7 +6,7 @@ A clean-room Android 10+ LSPosed module with a dark-green native Android UI. The
 
 ## Compatibility
 - Android 10+ (minSdk 29), compile SDK 36, target SDK 36.
-- Modern libxposed API 101 minimum, 102 target; requires a framework with modern remote preferences. Classic API 82-only and experimental API 100 frameworks are not supported.
+- Modern libxposed API 101 minimum and target (SDK 36-compatible dependencies); requires a framework with modern remote preferences. API 102 framework compatibility depends on its backward-compatibility support. Classic API 82-only and experimental API 100 frameworks are not supported.
 - Java 17, Android Gradle Plugin 9.2.1, Gradle 9.4.1.
 - No root shell, network permission, or system-server hooks.
 

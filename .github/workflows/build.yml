@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx dev.spoofer.privacy.PrivacyModule
-          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=102
+          unzip -p "$apk" META-INF/xposed/module.prop | grep -Fx targetApiVersion=101
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           mkdir -p dist
           cp "$apk" dist/Spoofer-debug.apk
