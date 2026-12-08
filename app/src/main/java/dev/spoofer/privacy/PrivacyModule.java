@@ -13,7 +13,6 @@ import android.bluetooth.BluetoothAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
-import android.provider.Settings;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
@@ -106,13 +105,9 @@ public final class PrivacyModule extends XposedModule {
                 return;
             }
             ClassLoader loader = param.getClassLoader();
-            if (on(p, "android_id")) {
-                install(Settings.Secure.class, "getString", String.class, chain -> {
-                    Object original = chain.proceed();
-                    return chain.getArgs().size() >= 2 && Settings.Secure.ANDROID_ID.equals(chain.getArg(1))
-                        ? null : original;
-                });
-            }
+            // Keep Android's original ANDROID_ID. Returning null can trigger
+            // unsafe legacy hardware-address fallback paths in older clients.
+            log(Log.INFO,TAG,"Compatibility: original Android ID retained");
             if (on(p, "gsf_id")) install(ContentResolver.class, "query", Cursor.class, chain -> {
                 Object original = chain.proceed();
                 if (!(original instanceof Cursor) || !isGsfIdQuery(chain.getArgs())) return original;

@@ -16,6 +16,9 @@ public class PolicyTest {
         assertFalse(Policy.compatibilityExcluded(null));
         assertTrue(Policy.eligible("com.example.test",10536,false));
     }
+    @Test public void androidIdRedactionRetired() {
+        assertFalse(java.util.Arrays.asList(Policy.KEYS).contains("android_id"));
+    }
     @Test public void labelsMatchControls() {
         assertEquals(Policy.KEYS.length, Policy.LABELS.length);
         assertEquals(Policy.KEYS.length, Policy.DETAILS.length);

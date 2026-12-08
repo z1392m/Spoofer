@@ -6,18 +6,18 @@ final class Policy {
     static final String OWN_PACKAGE = "dev.spoofer.privacy";
     static final String GAME_COMPAT_PACKAGE = "net.roslegacy.prod";
     static final String[] KEYS = {
-        "android_id", "gsf_id", "advertising_id", "app_set_id", "drm_id",
+        "gsf_id", "advertising_id", "app_set_id", "drm_id",
         "manufacturer_code", "type_allocation", "phone_number", "serial",
         "carrier", "wifi_identity", "bluetooth_identity", "wifi_scan"
     };
     static final String[] LABELS = {
-        "Android ID", "Google Services Framework ID", "Advertising ID", "App Set ID",
+        "Google Services Framework ID", "Advertising ID", "App Set ID",
         "Media DRM ID", "Manufacturer code", "Type allocation code", "Phone number",
         "Hardware serial", "Carrier details", "Wi-Fi identity", "Bluetooth adapter identity",
         "Wi-Fi scan results"
     };
     static final String[] DETAILS = {
-        "Hide Settings.Secure Android ID", "Redact explicit android_id queries",
+        "Redact explicit android_id queries",
         "Use the standard zeroed advertising ID", "Suppress the public App Set identifier",
         "Redact the deviceUniqueId byte array", "Suppress exposed manufacturer code",
         "Suppress exposed TAC values", "Hide readable line and subscription numbers",

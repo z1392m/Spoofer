@@ -156,6 +156,7 @@ public final class MainActivity extends Activity {
         copy=button("Copy diagnostic report",false);
 
         add(root,kicker("PRIVACY CONTROLS"),25);
+        add(root,text("Android ID • original value retained for compatibility",12,MUTED,false),8);
         controlCount=text("0 / "+controls.length+" selected",13,MUTED,false);
         add(root,controlCount,7);
         LinearLayout settings=panel();
@@ -170,7 +171,7 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((v,checked)->markDirty());
         add(root,settings,10);
         add(root,text("Changes take effect on the next scoped app launch. Actual runtime support varies by ROM and framework. No system-wide modifications.",13,MUTED,false),18);
-        add(root,kicker("V0.3.3   /   ANDROID 10+"),18);
+        add(root,kicker("V0.3.4   /   ANDROID 10+"),18);
         if(state==null && ValueAnimator.areAnimatorsEnabled()){
             root.setAlpha(0f);root.setTranslationY(dp(8));
             root.animate().alpha(1f).translationY(0f).setDuration(180).start();
@@ -241,7 +242,7 @@ public final class MainActivity extends Activity {
         String info=RomInfo.family(Build.DISPLAY,Build.HOST)+" • Android "+Build.VERSION.RELEASE
             +"\n\n"+diagnostic.getText()
             +"\n\nLocal test reference (Spoofer only):\n"+testReference
-            +"\n\nRoS Legacy: compatibility exclusion remains active.";
+            +"\n\nAndroid ID: original platform value retained.\nRoS Legacy: compatibility exclusion remains active.";
         new AlertDialog.Builder(this).setTitle("Module information").setMessage(info)
             .setNeutralButton("Copy report",(d,w)->copyReport())
             .setNegativeButton("Scope",(d,w)->showScope())
@@ -259,7 +260,7 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){Toast.makeText(this,"Scope unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void copyReport(){
-        String report="Spoofer 0.3.3\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
+        String report="Spoofer 0.3.4\nROM hint: "+RomInfo.family(Build.DISPLAY,Build.HOST)
             +"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"
             +diagnostic.getText()+"\n"+pending.getText()+"\nLocal test reference (not a device UDID): "+testReference;
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -297,6 +298,7 @@ public final class MainActivity extends Activity {
             SharedPreferences.Editor e=prefs.edit();
             if(clear)e.clear();
             else{
+                e.remove("android_id"); // Retire legacy null-producing preference.
                 e.putString(DeviceProfile.KEY,selectedProfile);
                 e.putBoolean(Policy.ENABLED,master.isChecked());
                 for(int i=0;i<controls.length;i++)e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
