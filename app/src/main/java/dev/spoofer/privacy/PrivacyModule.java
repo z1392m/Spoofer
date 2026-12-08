@@ -13,6 +13,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.provider.Settings;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
@@ -57,7 +58,7 @@ public final class PrivacyModule extends XposedModule {
 
     private boolean eligible(PackageLoadedParam param) {
         if (Policy.compatibilityExcluded(param.getPackageName())) {
-            if (param.isFirstPackage()) log(Log.INFO,TAG,"Compatibility exclusion: original APIs retained; no profile or privacy hooks installed");
+            if (param.isFirstPackage()) log(Log.INFO,TAG,"Compatibility exclusion: original APIs retained");
             return false;
         }
         ApplicationInfo ai=param.getApplicationInfo();
@@ -82,13 +83,13 @@ public final class PrivacyModule extends XposedModule {
                 written=i+1;
                 if(!values[i].equals(fields[i].get(null))) throw new IllegalStateException("Readback mismatch");
             }
-            log(Log.INFO,TAG,"Model label fields updated and read back: "+p.id);
+            log(Log.INFO,TAG,"Model label fields updated: "+p.id);
         } catch(Throwable e) {
             for(int i=written-1;i>=0;i--) {
                 try { fields[i].set(null,originals[i]); }
                 catch(Throwable rollback) { log(Log.WARN,TAG,"Model label rollback failed: "+names[i],rollback); }
             }
-            log(Log.WARN,TAG,"Model label update unavailable; Android may restrict final fields",e);
+            log(Log.WARN,TAG,"Model label update unavailable",e);
         }
     }
 
@@ -105,9 +106,64 @@ public final class PrivacyModule extends XposedModule {
                 return;
             }
             ClassLoader loader = param.getClassLoader();
-            // Keep Android's original ANDROID_ID. Returning null can trigger
-            // unsafe legacy hardware-address fallback paths in older clients.
-            log(Log.INFO,TAG,"Compatibility: original Android ID retained");
+            final String packageName = param.getPackageName();
+
+            // ── UDID / Android ID randomize ──────────────────────────────────────────
+            //
+            // When the "udid" toggle is ON, every scoped app gets its own stable fake
+            // UDID set.  The UUID is generated once per package on first launch and
+            // stored in SharedPreferences under "udid.<packageName>".  On every
+            // subsequent launch the same fake values are returned, so the app cannot
+            // detect re-launches, but the values differ from every other scoped app.
+            //
+            // Three call sites are hooked to cover the full UDID surface that NeoX /
+            // Netease's client.smali reads:
+            //
+            //   1. Settings.Secure.getString(resolver, "android_id")
+            //      — the primary UDID source in getUDID() at smali line 3665
+            //
+            //   2. Build.getSerial()
+            //      — hardware serial fallback, overridden with a fake 10-char serial
+            //
+            //   3. MediaDrm.getPropertyByteArray("deviceUniqueId")
+            //      — DRM device fingerprint, replaced with the UUID bytes
+            //
+            // The "serial" and "drm_id" standalone toggles are silenced when "udid"
+            // is ON to avoid double-hooking the same methods.
+            //
+            if (on(p, "udid")) {
+                final UdidStore udid = UdidStore.forPackage(p, packageName);
+                log(Log.INFO, TAG, "UDID injection armed for " + packageName
+                    + " → androidId=" + udid.androidId
+                    + " serial=" + udid.serial);
+
+                // 1. Settings.Secure.getString — intercept ANDROID_ID reads.
+                //    NeoX smali: invoke-static {v0, v1}, Settings$Secure;->getString(...)
+                //    We match on the key argument (args[1] == "android_id").
+                install(Settings.Secure.class, "getString", String.class, chain -> {
+                    List<Object> args = chain.getArgs();
+                    if (args.size() >= 2 && "android_id".equals(args.get(1))) {
+                        return udid.androidId;
+                    }
+                    return chain.proceed();
+                });
+
+                // 2. Build.getSerial() — hardware serial fallback.
+                install(Build.class, "getSerial", String.class, chain -> udid.serial);
+
+                // 3. MediaDrm.getPropertyByteArray("deviceUniqueId")
+                install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
+                    if ("deviceUniqueId".equals(chain.getArg(0))) {
+                        return udid.drmBytes.clone();
+                    }
+                    return chain.proceed();
+                });
+
+            } else {
+                log(Log.INFO,TAG,"UDID: original Android ID retained (udid toggle off)");
+            }
+
+            // ── existing privacy hooks ────────────────────────────────────────────────
             if (on(p, "gsf_id")) install(ContentResolver.class, "query", Cursor.class, chain -> {
                 Object original = chain.proceed();
                 if (!(original instanceof Cursor) || !isGsfIdQuery(chain.getArgs())) return original;
@@ -123,10 +179,14 @@ public final class PrivacyModule extends XposedModule {
                     "getId", String.class, "00000000-0000-0000-0000-000000000000");
             }
             if (on(p, "app_set_id")) optional(loader, "com.google.android.gms.appset.AppSetIdInfo", "getId", String.class, "");
-            if (on(p, "drm_id")) install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
-                Object original = chain.proceed();
-                return original != null && "deviceUniqueId".equals(chain.getArg(0)) ? new byte[0] : original;
-            });
+
+            // drm_id: skip if udid is ON (already handled above with real fake bytes)
+            if (on(p, "drm_id") && !on(p, "udid")) {
+                install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
+                    Object original = chain.proceed();
+                    return original != null && "deviceUniqueId".equals(chain.getArg(0)) ? new byte[0] : original;
+                });
+            }
             if (on(p, "manufacturer_code")) mask(TelephonyManager.class, "getManufacturerCode", String.class, "");
             if (on(p, "type_allocation")) mask(TelephonyManager.class, "getTypeAllocationCode", String.class, "");
             if (on(p, "phone_number")) {
@@ -134,7 +194,10 @@ public final class PrivacyModule extends XposedModule {
                 mask(SubscriptionInfo.class, "getNumber", String.class, "");
                 mask(SubscriptionManager.class, "getPhoneNumber", String.class, "");
             }
-            if (on(p, "serial")) mask(Build.class, "getSerial", String.class, Build.UNKNOWN);
+            // serial: skip if udid is ON (already handled above with fake serial)
+            if (on(p, "serial") && !on(p, "udid")) {
+                mask(Build.class, "getSerial", String.class, Build.UNKNOWN);
+            }
             if (on(p, "carrier")) {
                 for (String m : new String[]{"getNetworkOperatorName", "getSimOperatorName", "getNetworkOperator", "getSimOperator"})
                     mask(TelephonyManager.class, m, String.class, "");
@@ -149,12 +212,14 @@ public final class PrivacyModule extends XposedModule {
                 mask(BluetoothAdapter.class, "getAddress", String.class, MASK_MAC);
             }
             if (on(p, "wifi_scan")) mask(WifiManager.class, "getScanResults", List.class, Collections.emptyList());
-            log(Log.INFO, TAG, "Privacy controls initialized: " + installed.size() + " public API hooks");
+            log(Log.INFO, TAG, "Privacy controls initialized: " + installed.size() + " hooks");
         } catch (Throwable e) {
-            log(Log.WARN, TAG, "Initialization incomplete; original APIs remain available for uninstalled hooks", e);
+            log(Log.WARN, TAG, "Initialization incomplete", e);
         }
     }
+
     private static boolean on(SharedPreferences p, String key) { return p.getBoolean(key, false); }
+
     private static boolean isGsfIdQuery(List<Object> args) {
         if (args.isEmpty() || !(args.get(0) instanceof Uri)) return false;
         Uri uri = (Uri) args.get(0);
@@ -170,12 +235,12 @@ public final class PrivacyModule extends XposedModule {
     }
     private void optional(ClassLoader loader, String name, String method, Class<?> result, Object replacement) {
         try { mask(Class.forName(name, false, loader), method, result, replacement); }
-        catch (ClassNotFoundException ignored) { log(Log.INFO,TAG,"Optional client SDK absent (normal on many AOSP builds): "+name); }
-        catch (LinkageError e) { log(Log.WARN, TAG, "Optional client SDK unavailable: " + name); }
+        catch (ClassNotFoundException ignored) { log(Log.INFO,TAG,"Optional SDK absent: "+name); }
+        catch (LinkageError e) { log(Log.WARN, TAG, "Optional SDK unavailable: " + name); }
     }
     private void mask(Class<?> type, String method, Class<?> result, Object replacement) {
         install(type, method, result, chain -> {
-            Object value = chain.proceed(); // Keep permission checks and original exceptions.
+            Object value = chain.proceed();
             return value == null ? null : replacement;
         });
     }
