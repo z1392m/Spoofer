@@ -1,6 +1,9 @@
 package dev.spoofer.privacy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Build;
+import java.util.Random;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -23,8 +26,10 @@ public final class MainActivity extends Activity {
     private static final int MUTED = Color.rgb(145,174,159), EDGE = Color.rgb(39,66,51);
     private final Switch[] controls = new Switch[Policy.KEYS.length];
     private Switch master;
-    private TextView status, summary;
-    private Button save, reset;
+    private TextView status, summary, profilePreview;
+    private String selectedProfile = DeviceProfile.ORIGINAL;
+    private final Random random = new Random();
+    private Button save, reset, chooseProfile, randomizeAll;
     private SharedPreferences prefs;
     private XposedService bound;
     private boolean loading;
@@ -61,6 +66,31 @@ public final class MainActivity extends Activity {
         master = toggle("Privacy controls", "Off by default. Only applies to selected apps.");
         add(card, master, 14);
         add(root, card, 20);
+        add(root, text("DEVICE PROFILE / COMPATIBILITY LAB", 12, ACCENT, true), 24);
+        LinearLayout deviceCard = panel();
+        profilePreview = text("", 17, TEXT, true);
+        add(deviceCard, profilePreview, 0);
+        add(deviceCard, text("Public model labels only. Applied at the next scoped app launch when enabled. Preview is not runtime verification.", 13, MUTED, false), 10);
+        chooseProfile = button("CHOOSE DEVICE", false);
+        chooseProfile.setOnClickListener(v -> showProfilePicker());
+        add(deviceCard, chooseProfile, 12);
+        randomizeAll = button("RANDOMIZE ALL", true);
+        randomizeAll.setOnClickListener(v -> {
+            new AlertDialog.Builder(this)
+                .setTitle("Randomize profile and enable privacy controls?")
+                .setMessage("Chooses a different device model, enables all existing redaction controls and saves. Restart your scoped test apps. Real unique identifiers are not randomized.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Randomize", (d,w) -> {
+                    selectedProfile = DeviceProfile.randomOther(selectedProfile,random).id;
+                    master.setChecked(true);
+                    for(Switch s:controls) s.setChecked(true);
+                    updateProfilePreview();
+                    persist(false);
+                }).show();
+        });
+        add(deviceCard, randomizeAll, 8);
+        add(root, deviceCard, 8);
+        updateProfilePreview();
         add(root, text("IDENTIFIERS & NETWORK", 12, ACCENT, true), 26);
         for (int i=0; i<controls.length; i++) {
             LinearLayout row = panel();
@@ -75,13 +105,17 @@ public final class MainActivity extends Activity {
         reset.setOnClickListener(v -> persist(true));
         add(root, reset, 8);
         add(root, text("Changes apply when scoped apps restart. No system-wide changes. No network permission. Experimental: SDK and ROM coverage varies.", 13, MUTED, false), 18);
-        add(root, text("0.1.0  /  Android 10+  /  libxposed API 101", 12, MUTED, false), 16);
+        add(root, text("0.2.0  /  Android 10+  /  libxposed API 101", 12, MUTED, false), 16);
         setInteractive(false);
     }
     @Override protected void onStart() { super.onStart(); SpooferApp.subscribe(listener); }
     @Override protected void onStop() { SpooferApp.unsubscribe(listener); super.onStop(); }
     private void connect(XposedService service) {
-        if (service == bound && prefs != null) return;
+        if (service == bound && prefs != null) {
+            try { summary.setText(service.getFrameworkName() + "  •  " + service.getScope().size() + " scoped packages. Manage scope in LSPosed."); }
+            catch (RuntimeException ignored) { }
+            return;
+        }
         bound = service;
         prefs = null;
         setInteractive(false);
@@ -108,6 +142,9 @@ public final class MainActivity extends Activity {
     private void load() {
         loading = true;
         try {
+            String stored = prefs.getString(DeviceProfile.KEY,DeviceProfile.ORIGINAL);
+            selectedProfile = DeviceProfile.find(stored) != null ? stored : DeviceProfile.ORIGINAL;
+            updateProfilePreview();
             master.setChecked(prefs.getBoolean(Policy.ENABLED, false));
             for (int i=0;i<controls.length;i++) controls[i].setChecked(prefs.getBoolean(Policy.KEYS[i], false));
         } finally { loading = false; }
@@ -118,6 +155,7 @@ public final class MainActivity extends Activity {
             SharedPreferences.Editor e = prefs.edit();
             if (clear) e.clear();
             else {
+                e.putString(DeviceProfile.KEY, selectedProfile);
                 e.putBoolean(Policy.ENABLED,master.isChecked());
                 for (int i=0;i<controls.length;i++) e.putBoolean(Policy.KEYS[i],controls[i].isChecked());
             }
@@ -129,12 +167,35 @@ public final class MainActivity extends Activity {
         }
     }
     private void setInteractive(boolean enabled) {
+        chooseProfile.setEnabled(enabled);
+        randomizeAll.setEnabled(enabled);
         master.setEnabled(enabled);
         for (Switch s:controls) s.setEnabled(enabled);
         save.setEnabled(enabled);
         reset.setEnabled(enabled);
         save.setAlpha(enabled?1f:0.45f);
         reset.setAlpha(enabled?1f:0.45f);
+    }
+    private void showProfilePicker() {
+        String[] labels = new String[DeviceProfile.CATALOG.length+1];
+        labels[0] = "Original device";
+        int current = 0;
+        for(int i=0;i<DeviceProfile.CATALOG.length;i++) {
+            DeviceProfile p = DeviceProfile.CATALOG[i];
+            labels[i+1] = p.label;
+            if(p.id.equals(selectedProfile)) current=i+1;
+        }
+        new AlertDialog.Builder(this).setTitle("Select test device")
+            .setSingleChoiceItems(labels,current,(dialog,index)->{
+                selectedProfile=index==0?DeviceProfile.ORIGINAL:DeviceProfile.CATALOG[index-1].id;
+                updateProfilePreview();
+                dialog.dismiss();
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private void updateProfilePreview() {
+        DeviceProfile p=DeviceProfile.find(selectedProfile);
+        if(p==null) profilePreview.setText("ORIGINAL DEVICE\n"+Build.MANUFACTURER+" "+Build.MODEL+"\nBrand: "+Build.BRAND);
+        else profilePreview.setText(p.label+"\nModel: "+p.model+"\nBrand: "+p.brand+"\nManufacturer: "+p.manufacturer);
     }
     private int dp(float n){ return Math.round(n*getResources().getDisplayMetrics().density); }
     private TextView text(String value,int size,int color,boolean bold) {

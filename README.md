@@ -2,13 +2,18 @@
 
 A clean-room Android 10+ LSPosed module with a dark-green native Android UI. The reference is the [Device Emulator feature list](https://github.com/Xposed-Modules-Repo/dev.device.emulator); no original implementation is copied.
 
-**Experimental 0.1.0** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
+**Experimental 0.2.0** — source and CI configuration, not a device-tested release. This project is for privacy controls and authorized application testing, not identity fabrication, attestation or anti-abuse bypass.
 
 ## Compatibility
 - Android 10+ (minSdk 29), compile SDK 36, target SDK 36.
 - Modern libxposed API 101 minimum and target (SDK 36-compatible dependencies); requires a framework with modern remote preferences. API 102 framework compatibility depends on its backward-compatibility support. Classic API 82-only and experimental API 100 frameworks are not supported.
 - Java 17, Android Gradle Plugin 9.2.1, Gradle 9.4.1.
 - No root shell, network permission, or system-server hooks.
+
+## Device profiles
+Choose from 15 public Google Pixel and Samsung model labels. Randomize All selects a different model and enables the existing privacy redactions, then saves with confirmation. The preview displays the requested profile, not observed values inside another app. At early package load the module attempts to update only the public Build.MODEL, BRAND and MANUFACTURER fields in eligible app processes and checks readback. Android may reject static final field writes; logs report failures and the module attempts rollback. No changes to device fingerprints, OS version, attestation, hardware identifiers or system services. Use this for authorized compatibility tests only.
+
+To verify runtime behavior, scope a user-installed test app, force-stop it after saving, reopen it, and inspect the LSPosed module logs for the Spoofer tag. Look for "Model label fields updated and read back", "Profile skipped", or "Model label update unavailable". Directly cached values and native/system API reads are not covered. Restore defaults and restart scoped apps to remove the changes.
 
 ## Feature coverage
 These hooks attempt to redact public API results **after** original calls, keeping platform permission errors. A hook may be unavailable on some devices or obfuscated SDKs. The app does not change the real hardware identifiers.

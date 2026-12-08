@@ -20,6 +20,7 @@ import android.telephony.TelephonyManager;
 import android.util.Log;
 import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.HashSet;
@@ -31,13 +32,67 @@ public final class PrivacyModule extends XposedModule {
     private static final String MASK_MAC = "02:00:00:00:00:00";
     private final Set<Method> installed = new HashSet<>();
 
+    @Override public void onModuleLoaded(ModuleLoadedParam param) {
+        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded in app process");
+    }
+
+    @Override public void onPackageLoaded(PackageLoadedParam param) {
+        if (!eligible(param)) return;
+        try {
+            SharedPreferences p=getRemotePreferences(Policy.GROUP);
+            if(!p.getBoolean(Policy.ENABLED,false)) {
+                log(Log.INFO,TAG,"Profile skipped: master switch disabled");
+                return;
+            }
+            DeviceProfile selected=DeviceProfile.find(p.getString(DeviceProfile.KEY,DeviceProfile.ORIGINAL));
+            if(selected==null) return;
+            applyModelLabels(selected);
+        } catch(Throwable e) {
+            log(Log.WARN,TAG,"Profile configuration unavailable",e);
+        }
+    }
+
+    private boolean eligible(PackageLoadedParam param) {
+        ApplicationInfo ai=param.getApplicationInfo();
+        boolean system=(ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+        return param.isFirstPackage() && Policy.eligible(param.getPackageName(),Process.myUid(),system);
+    }
+
+    private void applyModelLabels(DeviceProfile p) {
+        String[] names={"MODEL","BRAND","MANUFACTURER"};
+        String[] values={p.model,p.brand,p.manufacturer};
+        Field[] fields=new Field[names.length];
+        Object[] originals=new Object[names.length];
+        int written=0;
+        try {
+            for(int i=0;i<names.length;i++) {
+                fields[i]=Build.class.getDeclaredField(names[i]);
+                fields[i].setAccessible(true);
+                originals[i]=fields[i].get(null);
+            }
+            for(int i=0;i<names.length;i++) {
+                fields[i].set(null,values[i]);
+                written=i+1;
+                if(!values[i].equals(fields[i].get(null))) throw new IllegalStateException("Readback mismatch");
+            }
+            log(Log.INFO,TAG,"Model label fields updated and read back: "+p.id);
+        } catch(Throwable e) {
+            for(int i=written-1;i>=0;i--) {
+                try { fields[i].set(null,originals[i]); }
+                catch(Throwable rollback) { log(Log.WARN,TAG,"Model label rollback failed: "+names[i],rollback); }
+            }
+            log(Log.WARN,TAG,"Model label update unavailable; Android may restrict final fields",e);
+        }
+    }
+
     @Override public void onPackageReady(PackageReadyParam param) {
-        ApplicationInfo ai = param.getApplicationInfo();
-        boolean system = (ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
-        if (!param.isFirstPackage() || !Policy.eligible(param.getPackageName(), Process.myUid(), system)) return;
+        if (!eligible(param)) return;
         try {
             SharedPreferences p = getRemotePreferences(Policy.GROUP);
-            if (!p.getBoolean(Policy.ENABLED, false)) return;
+            if (!p.getBoolean(Policy.ENABLED, false)) {
+                log(Log.INFO,TAG,"Privacy hooks skipped: master switch disabled");
+                return;
+            }
             ClassLoader loader = param.getClassLoader();
             if (on(p, "android_id")) {
                 install(Settings.Secure.class, "getString", String.class, chain -> {
