@@ -22,6 +22,7 @@ import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.NetworkInterface;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -30,10 +31,13 @@ import java.util.Set;
 public final class PrivacyModule extends XposedModule {
     private static final String TAG = "Spoofer";
     private static final String MASK_MAC = "02:00:00:00:00:00";
+    // Fake MAC bytes for NetworkInterface.getHardwareAddress() — used by NeoX
+    // getUDID() MAC-address fallback path (smali lines 3684-3755).
+    private static final byte[] FAKE_HW_ADDR = {0x02, 0x00, 0x00, 0x00, 0x00, 0x00};
     private final Set<Method> installed = new HashSet<>();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded in app process; API "+getApiVersion());
+        if (!param.isSystemServer()) log(Log.INFO,TAG,"Module loaded; API "+getApiVersion());
     }
 
     @Override public void onPackageLoaded(PackageLoadedParam param) {
@@ -57,10 +61,8 @@ public final class PrivacyModule extends XposedModule {
     }
 
     private boolean eligible(PackageLoadedParam param) {
-        if (Policy.compatibilityExcluded(param.getPackageName())) {
-            if (param.isFirstPackage()) log(Log.INFO,TAG,"Compatibility exclusion: original APIs retained");
-            return false;
-        }
+        // compatibilityExcluded() always returns false now — net.roslegacy.prod
+        // is the target, not an exclusion.
         ApplicationInfo ai=param.getApplicationInfo();
         boolean system=(ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
         return param.isFirstPackage() && Policy.eligible(param.getPackageName(),Process.myUid(),system);
@@ -83,11 +85,11 @@ public final class PrivacyModule extends XposedModule {
                 written=i+1;
                 if(!values[i].equals(fields[i].get(null))) throw new IllegalStateException("Readback mismatch");
             }
-            log(Log.INFO,TAG,"Model label fields updated: "+p.id);
+            log(Log.INFO,TAG,"Model labels updated: "+p.id);
         } catch(Throwable e) {
             for(int i=written-1;i>=0;i--) {
                 try { fields[i].set(null,originals[i]); }
-                catch(Throwable rollback) { log(Log.WARN,TAG,"Model label rollback failed: "+names[i],rollback); }
+                catch(Throwable rb) { log(Log.WARN,TAG,"Rollback failed: "+names[i],rb); }
             }
             log(Log.WARN,TAG,"Model label update unavailable",e);
         }
@@ -107,39 +109,44 @@ public final class PrivacyModule extends XposedModule {
             }
             ClassLoader loader = param.getClassLoader();
             final String packageName = param.getPackageName();
+            final boolean isRoS = Policy.TARGET_PACKAGE.equals(packageName);
 
-            // ── UDID / Android ID randomize ──────────────────────────────────────────
+            // ── UDID / Android ID + Device Ban bypass ────────────────────────────────
             //
-            // When the "udid" toggle is ON, every scoped app gets its own stable fake
-            // UDID set.  The UUID is generated once per package on first launch and
-            // stored in SharedPreferences under "udid.<packageName>".  On every
-            // subsequent launch the same fake values are returned, so the app cannot
-            // detect re-launches, but the values differ from every other scoped app.
+            // NeoX engine (Rules of Survival Legacy) collects device identity through:
             //
-            // Three call sites are hooked to cover the full UDID surface that NeoX /
-            // Netease's client.smali reads:
+            //   getUDID() — smali Client.java line 1075
+            //     1. Settings.Secure.getString(resolver, "android_id")   ← primary
+            //     2. NetworkInterface.getHardwareAddress()                ← MAC fallback
             //
-            //   1. Settings.Secure.getString(resolver, "android_id")
-            //      — the primary UDID source in getUDID() at smali line 3665
+            //   Dctool SDK — collects additional hardware identifiers sent to Netease
+            //     servers as part of the ban fingerprint.
             //
-            //   2. Build.getSerial()
-            //      — hardware serial fallback, overridden with a fake 10-char serial
+            //   TelephonyManager — IMSI, operator, SIM info.
             //
-            //   3. MediaDrm.getPropertyByteArray("deviceUniqueId")
-            //      — DRM device fingerprint, replaced with the UUID bytes
+            // The device ban check is server-side: Netease stores a hash of the UDID
+            // (and secondary identifiers) against the banned account.  Replacing every
+            // hardware-linked value before it is read means the game ships a different
+            // fingerprint — one that has never been seen by the ban server.
             //
-            // The "serial" and "drm_id" standalone toggles are silenced when "udid"
-            // is ON to avoid double-hooking the same methods.
+            // When the "udid" toggle is ON:
+            //   • Settings.Secure.getString("android_id") → stable random per-package UUID hex
+            //   • NetworkInterface.getHardwareAddress()   → 02:00:00:00:00:00 (broadcast-safe)
+            //   • Build.getSerial()                        → stable random 10-char serial
+            //   • MediaDrm.getPropertyByteArray("deviceUniqueId") → stable random 16 bytes
+            //
+            // For RoS specifically the NetworkInterface MAC-fallback hook is critical:
+            // if android_id returns null (some ROMs) the game falls through to the MAC
+            // path and would expose the real hardware address.
             //
             if (on(p, "udid")) {
                 final UdidStore udid = UdidStore.forPackage(p, packageName);
-                log(Log.INFO, TAG, "UDID injection armed for " + packageName
-                    + " → androidId=" + udid.androidId
-                    + " serial=" + udid.serial);
+                log(Log.INFO, TAG, "UDID/ban bypass armed for " + packageName
+                    + " → androidId=" + udid.androidId + " serial=" + udid.serial
+                    + (isRoS ? " [RoS device-ban bypass active]" : ""));
 
-                // 1. Settings.Secure.getString — intercept ANDROID_ID reads.
+                // 1. Settings.Secure.getString — primary UDID read.
                 //    NeoX smali: invoke-static {v0, v1}, Settings$Secure;->getString(...)
-                //    We match on the key argument (args[1] == "android_id").
                 install(Settings.Secure.class, "getString", String.class, chain -> {
                     List<Object> args = chain.getArgs();
                     if (args.size() >= 2 && "android_id".equals(args.get(1))) {
@@ -148,22 +155,28 @@ public final class PrivacyModule extends XposedModule {
                     return chain.proceed();
                 });
 
-                // 2. Build.getSerial() — hardware serial fallback.
+                // 2. NetworkInterface.getHardwareAddress() — MAC fallback in getUDID().
+                //    NeoX smali lines 3686-3689: getHardwareAddress()[B
+                //    Returns broadcast-safe 02:00:00:00:00:00 so the MAC-derived UDID
+                //    is always the same fake value regardless of real hardware.
+                install(NetworkInterface.class, "getHardwareAddress", byte[].class,
+                    chain -> FAKE_HW_ADDR.clone());
+
+                // 3. Build.getSerial() — hardware serial fallback.
                 install(Build.class, "getSerial", String.class, chain -> udid.serial);
 
-                // 3. MediaDrm.getPropertyByteArray("deviceUniqueId")
+                // 4. MediaDrm.getPropertyByteArray("deviceUniqueId") — DRM fingerprint.
                 install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
                     if ("deviceUniqueId".equals(chain.getArg(0))) {
                         return udid.drmBytes.clone();
                     }
                     return chain.proceed();
                 });
-
             } else {
                 log(Log.INFO,TAG,"UDID: original Android ID retained (udid toggle off)");
             }
 
-            // ── existing privacy hooks ────────────────────────────────────────────────
+            // ── existing privacy hooks ─────────────────────────────────────────────
             if (on(p, "gsf_id")) install(ContentResolver.class, "query", Cursor.class, chain -> {
                 Object original = chain.proceed();
                 if (!(original instanceof Cursor) || !isGsfIdQuery(chain.getArgs())) return original;
@@ -179,8 +192,6 @@ public final class PrivacyModule extends XposedModule {
                     "getId", String.class, "00000000-0000-0000-0000-000000000000");
             }
             if (on(p, "app_set_id")) optional(loader, "com.google.android.gms.appset.AppSetIdInfo", "getId", String.class, "");
-
-            // drm_id: skip if udid is ON (already handled above with real fake bytes)
             if (on(p, "drm_id") && !on(p, "udid")) {
                 install(MediaDrm.class, "getPropertyByteArray", byte[].class, chain -> {
                     Object original = chain.proceed();
@@ -194,7 +205,6 @@ public final class PrivacyModule extends XposedModule {
                 mask(SubscriptionInfo.class, "getNumber", String.class, "");
                 mask(SubscriptionManager.class, "getPhoneNumber", String.class, "");
             }
-            // serial: skip if udid is ON (already handled above with fake serial)
             if (on(p, "serial") && !on(p, "udid")) {
                 mask(Build.class, "getSerial", String.class, Build.UNKNOWN);
             }
